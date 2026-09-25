@@ -32,7 +32,6 @@ public class BetaStochasticSelection implements FinalMoveSelectionStrategy {
 
     @Override
     public Move selectMove(BaseNode rootNode) {
-    	System.out.println("test");
         State rootState = rootNode.contextRef().state();
         int moverAgent = rootState.playerToAgent(rootState.mover());
         int numChildren = rootNode.numLegalMoves();

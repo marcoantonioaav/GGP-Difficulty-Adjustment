@@ -26,7 +26,7 @@ public class BinarySearchAutoDifficultyAdjustment {
     static int STAT_NUM_GAMES = 50;
 
     //variables that will not automatically adjust
-    static double THINKING_TIME = 1.0;
+    static double THINKING_TIME = 5.0;
     static int MAX_STEPS = 100;
 
     static List<List<Float>> no_statistically_different_bigger_config = new ArrayList<>();
@@ -38,16 +38,17 @@ public class BinarySearchAutoDifficultyAdjustment {
 	public static void main(final String[] args) {
 
         //variables that will automatically adjust
-        float ALPHA_BETA_SUM = 1000000.0f;
+        float ALPHA_BETA_SUM = 1000.0f;
         int MAX_ITERATIONS = 5;
 
         float ALPHA_START = ALPHA_BETA_SUM/2;
         float BETA_START = ALPHA_BETA_SUM/2;
         float ALPHA_STEP_START = ALPHA_BETA_SUM/4;
         float BETA_STEP_START = ALPHA_BETA_SUM/4;
-
+        System.out.println("MAX_STEPS: " + MAX_STEPS);
+        
         //game list
-		List<String> GAME_NAMES = List.of(/*"Tic-tac-toe.lud",*/ "Tapatan.lud"/*, "Alquerque.lud", "Reversi.lud"*/);
+        List<String> GAME_NAMES = List.of(/*"Go.lud", "Xiangqi.lud", "Shogi.lud","International Draughts.lud"/*,"Chess.lud","English Draughts.lud","Reversi.lud","Connect Four.lud",*/"Fanorona.lud"/**/);
 
 		for(String gameName : GAME_NAMES) {
 			System.out.println("New game.");
@@ -204,6 +205,8 @@ public class BinarySearchAutoDifficultyAdjustment {
             for(List<Float> generated_config : statistically_different_ai_configs){
                 System.out.println("Generated config: " + generated_config.get(0) + " " + generated_config.get(1));
             }
+            
+            /*
 
             //print all replacements
             // System.out.println("Replacements:");
@@ -289,6 +292,8 @@ public class BinarySearchAutoDifficultyAdjustment {
             for(List<Float> generated_config : statistically_different_ai_configs){
                 System.out.println("Generated config: " + generated_config.get(0) + " " + generated_config.get(1));
             }
+            
+            */
 		}
         System.out.println("End of program.");
 	}
@@ -583,10 +588,10 @@ public class BinarySearchAutoDifficultyAdjustment {
     private static boolean compareConfigs(List<Float> current_config, List<Float> smallest_config, Game game){
         List<Distribution> current_config_distributions = new ArrayList<>();
 
-        BetaStochasticUCT baseAi1 = new BetaStochasticUCT(current_config.get(0), current_config.get(1), true);
-        BetaStochasticUCT baseAi2 = new BetaStochasticUCT(current_config.get(0), current_config.get(1), true);
+        BetaStochasticUCT baseAi1 = new BetaStochasticUCT(current_config.get(0), current_config.get(1), false);
+        BetaStochasticUCT baseAi2 = new BetaStochasticUCT(current_config.get(0), current_config.get(1), false);
 
-        BetaStochasticUCT newAi = new BetaStochasticUCT(smallest_config.get(0), smallest_config.get(1), true);
+        BetaStochasticUCT newAi = new BetaStochasticUCT(smallest_config.get(0), smallest_config.get(1), false);
 
         String unifiedBaseDistributionName = getDistributionName(baseAi1.friendlyName(), baseAi2.friendlyName());
         String unifiedBaseDistributionName2 = getDistributionName(newAi.friendlyName(), newAi.friendlyName());
