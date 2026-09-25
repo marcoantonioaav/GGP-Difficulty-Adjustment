@@ -1,3 +1,4 @@
+package main;
 import java.util.ArrayList;
 
 import org.apache.commons.math3.distribution.BetaDistribution;

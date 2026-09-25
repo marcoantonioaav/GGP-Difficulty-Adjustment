@@ -1,3 +1,4 @@
+package main;
 import search.mcts.MCTS;
 import search.mcts.backpropagation.BackpropagationStrategy;
 import search.mcts.backpropagation.MonteCarloBackprop;

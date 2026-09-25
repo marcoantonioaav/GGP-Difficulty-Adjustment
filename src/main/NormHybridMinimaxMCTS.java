@@ -1,9 +1,11 @@
+package main;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.ThreadLocalRandom;
+import org.apache.commons.math3.distribution.BetaDistribution;
 
 import game.Game;
 import main.collections.FastArrayList;
@@ -12,7 +14,7 @@ import other.context.Context;
 import other.move.Move;
 import utils.AIUtils;
 
-public class HybridMinimaxMCTS extends AI {
+public class NormHybridMinimaxMCTS extends AI {
     protected int player = -1;
     private Game game;
 
@@ -31,9 +33,23 @@ public class HybridMinimaxMCTS extends AI {
     public static final float MAX = 1;
     public static final float MIN = -MAX;
     public static final float NEUTRAL = (MIN + MAX)/2;
+    
+    private float alpha = 0.5f;
+    private float beta = 0.5f;
+    private boolean minMaxNormalize = false;
 
-    public HybridMinimaxMCTS() {
-        this.friendlyName = "Hybrid Minimax-MCTS";
+    public NormHybridMinimaxMCTS(float alpha, float beta, boolean minMaxNormalize) {
+		this.friendlyName = "NormHybrid Minimax-MCTS" + " alpha:" + alpha + " beta:" + beta + " minMaxNormalize:" + minMaxNormalize;
+		this.alpha = alpha;
+		this.beta = beta;
+		this.minMaxNormalize = minMaxNormalize;
+	}
+    
+    private float getRandomOnBeta(float alpha, float beta) {
+    	BetaDistribution betaDist = new BetaDistribution(alpha, beta);
+    	double random = Math.random();
+    	double beta_random = betaDist.inverseCumulativeProbability(random);
+        return (float)(beta_random);
     }
 
     public void setMean(float mean) {
@@ -112,8 +128,30 @@ public class HybridMinimaxMCTS extends AI {
     }
 
     private Move selectMoveByScore(HashMap<Move, Float> ratedMoves) {
-        ArrayList<Move> moves = new ArrayList<>(ratedMoves.keySet());
-        float moveQuality = getRandomOnGaussian(mean, standardDeviation);
+		ArrayList<Move> moves = new ArrayList<>(ratedMoves.keySet());
+
+        float min = Float.POSITIVE_INFINITY;
+        float max = Float.NEGATIVE_INFINITY;
+
+        if(this.minMaxNormalize && moves.size() > 1) {
+            for(Move move : moves) {
+                float score = ratedMoves.get(move);
+                if(score < min) {
+                    min = score;
+                }
+                if(score > max) {
+                    max = score;
+                }
+            }
+            if(min != max && min != Float.POSITIVE_INFINITY && max != Float.NEGATIVE_INFINITY) {
+                for(Move move : moves) {
+                    float score = ratedMoves.get(move);
+                    ratedMoves.put(move, (score - min) / (max - min));
+                }
+            }
+        }
+        
+        float moveQuality = getRandomOnBeta(this.alpha, this.beta);
         Move selectedMove = null;
         float selectedQualityDifference = Float.POSITIVE_INFINITY;
         for(Move move : moves) {
@@ -252,5 +290,13 @@ public class HybridMinimaxMCTS extends AI {
         this.movesAvoided = 0;
         this.playouts = 0;
         this.prunedPlayouts = 0;
+	}
+
+	public float getAlpha() {
+		return this.alpha;
+	}
+
+	public float getBeta() {
+		return this.beta;
 	}
 }
