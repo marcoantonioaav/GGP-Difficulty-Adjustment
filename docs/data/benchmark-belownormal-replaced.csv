@@ -1,0 +1,20 @@
+﻿task_id,game,agent,starter_alpha,follower_alpha,thinking_s,hard_cap,steps,finished,max_no_change_run,last_change_step,start_pieces,end_pieces
+56,Xiangqi.lud,UCT,984.375,984.375,1.0,2000,19,true,16,19,32,30
+117,International Draughts.lud,MINIMAX,984.375,984.375,1.0,2000,64,true,9,62,40,16
+196,Connect Four.lud,UCT,984.375,984.375,1.0,2000,40,true,0,40,0,40
+173,English Draughts.lud,MINIMAX,984.375,984.375,1.0,2000,43,true,7,43,24,9
+175,Fanorona.lud,MINIMAX,984.375,984.375,1.0,2000,67,true,22,66,44,8
+133,Chess.lud,MINIMAX,984.375,984.375,1.0,2000,83,true,18,79,32,14
+18,Go.lud,UCT,984.375,984.375,1.0,2000,136,true,2,134,0,129
+60,Chess.lud,UCT,984.375,984.375,1.0,2000,55,true,19,53,32,22
+63,International Draughts.lud,MINIMAX,984.375,984.375,1.0,2000,116,true,12,116,40,7
+108,Go.lud,UCT,984.375,984.375,1.0,2000,134,true,2,132,0,125
+32,Reversi.lud,UCT,984.375,984.375,1.0,2000,62,true,2,60,4,64
+184,Shogi.lud,UCT,984.375,984.375,1.0,2000,276,true,35,275,40,36
+54,Go.lud,UCT,984.375,984.375,1.0,2000,133,true,2,131,0,124
+39,Xiangqi.lud,MINIMAX,984.375,984.375,1.0,2000,574,true,213,571,32,12
+114,Chess.lud,UCT,984.375,984.375,1.0,2000,450,true,100,350,32,4
+94,Shogi.lud,UCT,984.375,984.375,1.0,2000,642,true,67,636,40,39
+109,Go.lud,MINIMAX,984.375,984.375,1.0,2000,520,true,3,517,0,330
+55,Go.lud,MINIMAX,984.375,984.375,1.0,2000,905,true,2,903,0,355
+147,Xiangqi.lud,MINIMAX,984.375,984.375,1.0,2000,2000,false,1369,1980,32,16

@@ -1,0 +1,433 @@
+task_id,game,agent,starter_alpha,follower_alpha,thinking_s,hard_cap,steps,finished
+5,Connect Four.lud,MINIMAX,250.0,15.625,1.0,2000,39,true
+2,Chess.lud,MINIMAX,984.375,250.0,1.0,2000,80,true
+3,Shogi.lud,MINIMAX,15.625,984.375,1.0,2000,135,true
+8,Reversi.lud,MINIMAX,750.0,500.0,1.0,2000,63,true
+7,Chess.lud,UCT,500.0,750.0,1.0,2000,189,true
+10,Go.lud,MINIMAX,250.0,750.0,1.0,2000,990,true
+11,International Draughts.lud,MINIMAX,250.0,750.0,1.0,2000,84,true
+4,English Draughts.lud,MINIMAX,250.0,250.0,1.0,2000,2000,false
+13,Fanorona.lud,MINIMAX,750.0,15.625,1.0,2000,37,true
+12,Reversi.lud,MINIMAX,15.625,984.375,1.0,2000,62,true
+14,Fanorona.lud,MINIMAX,984.375,750.0,1.0,2000,37,true
+15,Reversi.lud,UCT,15.625,250.0,1.0,2000,62,true
+17,Chess.lud,MINIMAX,984.375,250.0,1.0,2000,41,true
+18,Go.lud,UCT,250.0,500.0,1.0,2000,121,true
+16,Shogi.lud,MINIMAX,750.0,750.0,1.0,2000,209,true
+19,Connect Four.lud,MINIMAX,500.0,500.0,1.0,2000,37,true
+20,Chess.lud,MINIMAX,250.0,750.0,1.0,2000,95,true
+22,English Draughts.lud,MINIMAX,250.0,500.0,1.0,2000,90,true
+0,Shogi.lud,MINIMAX,500.0,250.0,1.0,2000,2000,false
+6,Shogi.lud,MINIMAX,250.0,250.0,1.0,2000,2000,false
+1,Xiangqi.lud,UCT,500.0,15.625,1.0,2000,2000,false
+24,International Draughts.lud,UCT,984.375,15.625,1.0,2000,106,true
+27,Connect Four.lud,UCT,984.375,250.0,1.0,2000,19,true
+25,Go.lud,UCT,500.0,15.625,1.0,2000,114,true
+28,Reversi.lud,UCT,750.0,15.625,1.0,2000,62,true
+9,Shogi.lud,MINIMAX,984.375,984.375,1.0,2000,2000,false
+29,Chess.lud,MINIMAX,250.0,250.0,1.0,2000,211,true
+31,Go.lud,UCT,500.0,750.0,1.0,2000,148,true
+33,Connect Four.lud,UCT,250.0,250.0,1.0,2000,35,true
+30,Chess.lud,UCT,984.375,984.375,1.0,2000,538,true
+35,International Draughts.lud,UCT,15.625,15.625,1.0,2000,115,true
+32,Fanorona.lud,UCT,984.375,984.375,1.0,2000,707,true
+37,Reversi.lud,MINIMAX,250.0,15.625,1.0,2000,62,true
+26,Go.lud,MINIMAX,984.375,984.375,1.0,2000,1180,true
+39,International Draughts.lud,UCT,15.625,984.375,1.0,2000,79,true
+38,Shogi.lud,UCT,984.375,250.0,1.0,2000,366,true
+36,Chess.lud,UCT,750.0,250.0,1.0,2000,864,true
+21,Xiangqi.lud,UCT,500.0,500.0,1.0,2000,2000,false
+23,Go.lud,MINIMAX,984.375,750.0,1.0,2000,2000,false
+43,International Draughts.lud,MINIMAX,250.0,15.625,1.0,2000,110,true
+44,English Draughts.lud,MINIMAX,15.625,750.0,1.0,2000,47,true
+46,Chess.lud,MINIMAX,984.375,500.0,1.0,2000,51,true
+41,Shogi.lud,MINIMAX,750.0,984.375,1.0,2000,256,true
+48,Chess.lud,UCT,984.375,984.375,1.0,2000,85,true
+47,Go.lud,UCT,250.0,250.0,1.0,2000,114,true
+50,Connect Four.lud,MINIMAX,750.0,984.375,1.0,2000,10,true
+40,Go.lud,MINIMAX,500.0,250.0,1.0,2000,722,true
+52,Fanorona.lud,MINIMAX,750.0,15.625,1.0,2000,26,true
+49,Chess.lud,MINIMAX,500.0,750.0,1.0,2000,265,true
+53,Fanorona.lud,UCT,500.0,250.0,1.0,2000,122,true
+55,Reversi.lud,MINIMAX,984.375,500.0,1.0,2000,62,true
+45,Xiangqi.lud,UCT,500.0,750.0,1.0,2000,622,true
+34,Xiangqi.lud,MINIMAX,984.375,500.0,1.0,2000,2000,false
+51,Go.lud,MINIMAX,250.0,984.375,1.0,2000,972,true
+59,Fanorona.lud,UCT,500.0,984.375,1.0,2000,124,true
+60,International Draughts.lud,MINIMAX,15.625,250.0,1.0,2000,126,true
+61,Chess.lud,MINIMAX,500.0,250.0,1.0,2000,205,true
+62,Fanorona.lud,UCT,15.625,250.0,1.0,2000,157,true
+42,English Draughts.lud,UCT,750.0,500.0,1.0,2000,2000,false
+64,Connect Four.lud,UCT,500.0,750.0,1.0,2000,32,true
+65,Go.lud,UCT,250.0,500.0,1.0,2000,102,true
+66,Fanorona.lud,UCT,250.0,500.0,1.0,2000,143,true
+54,English Draughts.lud,UCT,750.0,750.0,1.0,2000,2000,false
+68,Connect Four.lud,UCT,15.625,500.0,1.0,2000,38,true
+56,International Draughts.lud,UCT,500.0,750.0,1.0,2000,2000,false
+67,Go.lud,MINIMAX,15.625,250.0,1.0,2000,455,true
+57,English Draughts.lud,UCT,750.0,750.0,1.0,2000,2000,false
+72,English Draughts.lud,MINIMAX,15.625,15.625,1.0,2000,93,true
+71,International Draughts.lud,UCT,984.375,984.375,1.0,2000,124,true
+58,Fanorona.lud,UCT,500.0,750.0,1.0,2000,2000,false
+70,Xiangqi.lud,UCT,984.375,750.0,1.0,2000,213,true
+75,Connect Four.lud,UCT,750.0,750.0,1.0,2000,34,true
+76,Connect Four.lud,MINIMAX,250.0,984.375,1.0,2000,32,true
+74,International Draughts.lud,UCT,500.0,984.375,1.0,2000,112,true
+73,Xiangqi.lud,MINIMAX,750.0,984.375,1.0,2000,500,true
+80,Chess.lud,MINIMAX,984.375,15.625,1.0,2000,21,true
+81,Chess.lud,UCT,500.0,15.625,1.0,2000,337,true
+82,Chess.lud,MINIMAX,250.0,500.0,1.0,2000,207,true
+83,English Draughts.lud,UCT,750.0,15.625,1.0,2000,41,true
+63,Shogi.lud,MINIMAX,984.375,250.0,1.0,2000,2000,false
+85,Connect Four.lud,MINIMAX,750.0,15.625,1.0,2000,21,true
+84,Reversi.lud,UCT,500.0,250.0,1.0,2000,62,true
+87,English Draughts.lud,MINIMAX,250.0,500.0,1.0,2000,91,true
+79,Shogi.lud,MINIMAX,750.0,984.375,1.0,2000,1123,true
+69,Xiangqi.lud,MINIMAX,984.375,500.0,1.0,2000,2000,false
+78,English Draughts.lud,UCT,500.0,250.0,1.0,2000,2000,false
+77,Xiangqi.lud,UCT,750.0,750.0,1.0,2000,2000,false
+89,International Draughts.lud,UCT,750.0,250.0,1.0,2000,1200,true
+90,Go.lud,MINIMAX,750.0,250.0,1.0,2000,725,true
+94,Connect Four.lud,UCT,984.375,15.625,1.0,2000,7,true
+95,Reversi.lud,MINIMAX,500.0,15.625,1.0,2000,62,true
+93,International Draughts.lud,UCT,15.625,750.0,1.0,2000,94,true
+97,Connect Four.lud,MINIMAX,250.0,750.0,1.0,2000,36,true
+98,Connect Four.lud,UCT,984.375,750.0,1.0,2000,25,true
+96,Reversi.lud,UCT,750.0,750.0,1.0,2000,63,true
+88,Shogi.lud,UCT,750.0,250.0,1.0,2000,896,true
+92,Chess.lud,UCT,500.0,15.625,1.0,2000,641,true
+101,Shogi.lud,UCT,984.375,750.0,1.0,2000,285,true
+103,Connect Four.lud,UCT,500.0,15.625,1.0,2000,39,true
+100,Chess.lud,UCT,15.625,250.0,1.0,2000,519,true
+105,Fanorona.lud,MINIMAX,500.0,500.0,1.0,2000,67,true
+102,Chess.lud,UCT,15.625,15.625,1.0,2000,358,true
+86,Xiangqi.lud,UCT,15.625,15.625,1.0,2000,2000,false
+107,Reversi.lud,UCT,15.625,500.0,1.0,2000,62,true
+109,Fanorona.lud,UCT,250.0,500.0,1.0,2000,74,true
+110,Reversi.lud,MINIMAX,500.0,750.0,1.0,2000,62,true
+99,Go.lud,MINIMAX,750.0,250.0,1.0,2000,1041,true
+91,Shogi.lud,MINIMAX,15.625,500.0,1.0,2000,2000,false
+104,Xiangqi.lud,MINIMAX,500.0,500.0,1.0,2000,2000,false
+106,International Draughts.lud,UCT,984.375,500.0,1.0,2000,2000,false
+108,Xiangqi.lud,MINIMAX,984.375,250.0,1.0,2000,2000,false
+111,Xiangqi.lud,UCT,750.0,750.0,1.0,2000,2000,false
+117,Connect Four.lud,UCT,15.625,984.375,1.0,2000,10,true
+118,Reversi.lud,UCT,500.0,250.0,1.0,2000,62,true
+114,Shogi.lud,UCT,750.0,984.375,1.0,2000,456,true
+120,English Draughts.lud,MINIMAX,750.0,250.0,1.0,2000,53,true
+116,Chess.lud,UCT,500.0,500.0,1.0,2000,425,true
+113,English Draughts.lud,UCT,984.375,750.0,1.0,2000,2000,false
+119,Shogi.lud,UCT,750.0,984.375,1.0,2000,364,true
+124,Connect Four.lud,UCT,984.375,750.0,1.0,2000,27,true
+112,Shogi.lud,UCT,15.625,500.0,1.0,2000,1883,true
+125,International Draughts.lud,UCT,500.0,15.625,1.0,2000,112,true
+121,Xiangqi.lud,UCT,984.375,984.375,1.0,2000,464,true
+126,International Draughts.lud,MINIMAX,500.0,250.0,1.0,2000,125,true
+128,Reversi.lud,UCT,15.625,984.375,1.0,2000,62,true
+129,Fanorona.lud,MINIMAX,750.0,750.0,1.0,2000,36,true
+131,Connect Four.lud,MINIMAX,250.0,750.0,1.0,2000,26,true
+123,Shogi.lud,UCT,750.0,984.375,1.0,2000,288,true
+132,Go.lud,UCT,15.625,250.0,1.0,2000,115,true
+122,Shogi.lud,UCT,500.0,250.0,1.0,2000,505,true
+134,Reversi.lud,UCT,750.0,15.625,1.0,2000,62,true
+136,Fanorona.lud,MINIMAX,750.0,984.375,1.0,2000,45,true
+133,Chess.lud,MINIMAX,750.0,984.375,1.0,2000,141,true
+137,Fanorona.lud,UCT,15.625,15.625,1.0,2000,50,true
+138,Go.lud,UCT,15.625,984.375,1.0,2000,121,true
+127,Go.lud,MINIMAX,15.625,750.0,1.0,2000,606,true
+141,English Draughts.lud,UCT,250.0,15.625,1.0,2000,110,true
+142,Go.lud,UCT,984.375,250.0,1.0,2000,125,true
+143,Reversi.lud,MINIMAX,984.375,984.375,1.0,2000,62,true
+135,Xiangqi.lud,MINIMAX,250.0,984.375,1.0,2000,636,true
+144,Connect Four.lud,UCT,984.375,750.0,1.0,2000,44,true
+145,English Draughts.lud,UCT,15.625,750.0,1.0,2000,51,true
+115,English Draughts.lud,MINIMAX,750.0,250.0,1.0,2000,2000,false
+146,Reversi.lud,MINIMAX,15.625,500.0,1.0,2000,62,true
+149,Reversi.lud,MINIMAX,250.0,984.375,1.0,2000,64,true
+148,Go.lud,UCT,750.0,500.0,1.0,2000,109,true
+150,Reversi.lud,MINIMAX,984.375,750.0,1.0,2000,63,true
+151,Connect Four.lud,MINIMAX,500.0,15.625,1.0,2000,21,true
+152,International Draughts.lud,MINIMAX,250.0,984.375,1.0,2000,85,true
+147,Fanorona.lud,UCT,984.375,500.0,1.0,2000,234,true
+154,Reversi.lud,UCT,250.0,250.0,1.0,2000,65,true
+130,Shogi.lud,UCT,500.0,984.375,1.0,2000,894,true
+156,Fanorona.lud,UCT,250.0,15.625,1.0,2000,97,true
+155,Xiangqi.lud,UCT,750.0,984.375,1.0,2000,338,true
+159,Fanorona.lud,UCT,984.375,984.375,1.0,2000,71,true
+153,Chess.lud,UCT,250.0,750.0,1.0,2000,520,true
+160,English Draughts.lud,UCT,15.625,500.0,1.0,2000,63,true
+157,Go.lud,MINIMAX,15.625,15.625,1.0,2000,429,true
+162,Fanorona.lud,UCT,984.375,984.375,1.0,2000,126,true
+164,International Draughts.lud,UCT,250.0,984.375,1.0,2000,120,true
+139,English Draughts.lud,UCT,750.0,984.375,1.0,2000,2000,false
+166,Chess.lud,MINIMAX,984.375,984.375,1.0,2000,71,true
+140,Xiangqi.lud,MINIMAX,15.625,984.375,1.0,2000,2000,false
+168,Go.lud,MINIMAX,15.625,15.625,1.0,2000,539,true
+158,English Draughts.lud,MINIMAX,500.0,984.375,1.0,2000,2000,false
+170,English Draughts.lud,MINIMAX,15.625,15.625,1.0,2000,39,true
+171,Connect Four.lud,MINIMAX,250.0,750.0,1.0,2000,28,true
+172,International Draughts.lud,MINIMAX,984.375,750.0,1.0,2000,84,true
+173,Go.lud,UCT,750.0,500.0,1.0,2000,135,true
+163,Shogi.lud,MINIMAX,500.0,984.375,1.0,2000,1887,true
+161,Xiangqi.lud,MINIMAX,984.375,750.0,1.0,2000,2000,false
+175,English Draughts.lud,MINIMAX,750.0,15.625,1.0,2000,116,true
+174,Chess.lud,UCT,750.0,984.375,1.0,2000,235,true
+178,International Draughts.lud,UCT,15.625,984.375,1.0,2000,97,true
+179,Reversi.lud,MINIMAX,500.0,984.375,1.0,2000,62,true
+165,Shogi.lud,MINIMAX,500.0,500.0,1.0,2000,2000,false
+181,Connect Four.lud,MINIMAX,15.625,15.625,1.0,2000,38,true
+180,English Draughts.lud,MINIMAX,984.375,500.0,1.0,2000,79,true
+183,Fanorona.lud,MINIMAX,15.625,500.0,1.0,2000,38,true
+167,Shogi.lud,MINIMAX,500.0,15.625,1.0,2000,2000,false
+185,International Draughts.lud,MINIMAX,250.0,750.0,1.0,2000,102,true
+186,English Draughts.lud,MINIMAX,15.625,250.0,1.0,2000,74,true
+187,International Draughts.lud,MINIMAX,984.375,250.0,1.0,2000,78,true
+188,Reversi.lud,UCT,984.375,750.0,1.0,2000,64,true
+189,Fanorona.lud,MINIMAX,500.0,984.375,1.0,2000,67,true
+190,Fanorona.lud,MINIMAX,750.0,15.625,1.0,2000,39,true
+169,English Draughts.lud,UCT,750.0,500.0,1.0,2000,2000,false
+192,Reversi.lud,MINIMAX,500.0,984.375,1.0,2000,63,true
+182,Shogi.lud,UCT,984.375,984.375,1.0,2000,840,true
+194,Connect Four.lud,MINIMAX,250.0,984.375,1.0,2000,20,true
+195,Go.lud,UCT,15.625,984.375,1.0,2000,148,true
+196,Fanorona.lud,MINIMAX,984.375,984.375,1.0,2000,35,true
+184,Xiangqi.lud,MINIMAX,15.625,250.0,1.0,2000,2000,false
+176,Shogi.lud,UCT,500.0,500.0,1.0,2000,2000,false
+199,Fanorona.lud,MINIMAX,984.375,15.625,1.0,2000,27,true
+177,Shogi.lud,UCT,500.0,500.0,1.0,2000,2000,false
+201,International Draughts.lud,MINIMAX,984.375,250.0,1.0,2000,89,true
+191,Xiangqi.lud,MINIMAX,500.0,750.0,1.0,2000,2000,false
+200,Xiangqi.lud,UCT,750.0,984.375,1.0,2000,576,true
+193,International Draughts.lud,MINIMAX,750.0,750.0,1.0,2000,2000,false
+197,Xiangqi.lud,UCT,250.0,500.0,1.0,2000,2000,false
+203,Chess.lud,UCT,500.0,250.0,1.0,2000,400,true
+206,Connect Four.lud,MINIMAX,500.0,250.0,1.0,2000,44,true
+205,Go.lud,UCT,750.0,250.0,1.0,2000,135,true
+207,Reversi.lud,UCT,750.0,500.0,1.0,2000,62,true
+208,Chess.lud,MINIMAX,500.0,15.625,1.0,2000,241,true
+210,Fanorona.lud,MINIMAX,500.0,500.0,1.0,2000,152,true
+211,Reversi.lud,UCT,500.0,750.0,1.0,2000,63,true
+209,Xiangqi.lud,UCT,984.375,984.375,1.0,2000,208,true
+213,Connect Four.lud,UCT,500.0,500.0,1.0,2000,41,true
+212,English Draughts.lud,UCT,984.375,750.0,1.0,2000,300,true
+198,Xiangqi.lud,MINIMAX,500.0,15.625,1.0,2000,2000,false
+216,Fanorona.lud,UCT,250.0,250.0,5.0,2000,106,true
+215,Go.lud,MINIMAX,750.0,984.375,1.0,2000,837,true
+218,Connect Four.lud,UCT,15.625,15.625,5.0,2000,40,true
+202,International Draughts.lud,MINIMAX,500.0,500.0,1.0,2000,2000,false
+204,Xiangqi.lud,MINIMAX,15.625,15.625,1.0,2000,2000,false
+214,International Draughts.lud,MINIMAX,984.375,984.375,1.0,2000,2000,false
+223,English Draughts.lud,MINIMAX,750.0,500.0,5.0,2000,80,true
+217,Shogi.lud,UCT,15.625,750.0,5.0,2000,313,true
+220,Chess.lud,UCT,15.625,15.625,5.0,2000,584,true
+225,Chess.lud,UCT,750.0,500.0,5.0,2000,462,true
+224,Go.lud,MINIMAX,15.625,750.0,5.0,2000,572,true
+219,Go.lud,MINIMAX,250.0,500.0,5.0,2000,972,true
+229,Connect Four.lud,MINIMAX,984.375,500.0,5.0,2000,25,true
+228,Reversi.lud,UCT,750.0,984.375,5.0,2000,62,true
+221,English Draughts.lud,UCT,500.0,15.625,5.0,2000,955,true
+230,Reversi.lud,UCT,984.375,984.375,5.0,2000,62,true
+232,Chess.lud,UCT,15.625,984.375,5.0,2000,26,true
+234,International Draughts.lud,UCT,984.375,750.0,5.0,2000,143,true
+233,Fanorona.lud,UCT,250.0,984.375,5.0,2000,230,true
+227,Xiangqi.lud,MINIMAX,984.375,984.375,5.0,2000,519,true
+237,Connect Four.lud,MINIMAX,750.0,250.0,5.0,2000,7,true
+238,Reversi.lud,MINIMAX,250.0,15.625,5.0,2000,63,true
+239,Fanorona.lud,UCT,984.375,500.0,5.0,2000,28,true
+240,Chess.lud,MINIMAX,750.0,15.625,5.0,2000,259,true
+241,Reversi.lud,UCT,250.0,500.0,5.0,2000,62,true
+242,Fanorona.lud,UCT,984.375,500.0,5.0,2000,36,true
+236,Chess.lud,UCT,250.0,500.0,5.0,2000,534,true
+244,Shogi.lud,UCT,750.0,15.625,5.0,2000,293,true
+245,Shogi.lud,UCT,500.0,984.375,5.0,2000,107,true
+222,Shogi.lud,MINIMAX,984.375,984.375,5.0,2000,2000,false
+246,Connect Four.lud,UCT,250.0,250.0,5.0,2000,37,true
+231,English Draughts.lud,MINIMAX,250.0,500.0,5.0,2000,2000,false
+247,International Draughts.lud,UCT,750.0,15.625,5.0,2000,98,true
+243,Shogi.lud,UCT,250.0,250.0,5.0,2000,681,true
+249,Fanorona.lud,UCT,500.0,984.375,5.0,2000,223,true
+252,International Draughts.lud,MINIMAX,15.625,750.0,5.0,2000,98,true
+250,Chess.lud,MINIMAX,250.0,250.0,5.0,2000,268,true
+226,Shogi.lud,MINIMAX,15.625,15.625,5.0,2000,2000,false
+254,Go.lud,UCT,984.375,500.0,5.0,2000,139,true
+256,Connect Four.lud,MINIMAX,750.0,15.625,5.0,2000,31,true
+253,Go.lud,UCT,984.375,984.375,5.0,2000,166,true
+257,Chess.lud,MINIMAX,984.375,15.625,5.0,2000,19,true
+255,International Draughts.lud,UCT,984.375,15.625,5.0,2000,104,true
+259,Reversi.lud,MINIMAX,500.0,500.0,5.0,2000,62,true
+260,Connect Four.lud,UCT,500.0,15.625,5.0,2000,37,true
+262,International Draughts.lud,UCT,15.625,984.375,5.0,2000,110,true
+235,International Draughts.lud,UCT,500.0,984.375,5.0,2000,2000,false
+264,Fanorona.lud,MINIMAX,250.0,500.0,5.0,2000,50,true
+248,Chess.lud,UCT,500.0,250.0,5.0,2000,1006,true
+251,International Draughts.lud,UCT,500.0,500.0,5.0,2000,2000,false
+261,Xiangqi.lud,UCT,500.0,750.0,5.0,2000,2000,false
+268,International Draughts.lud,MINIMAX,984.375,15.625,5.0,2000,72,true
+258,Shogi.lud,MINIMAX,250.0,15.625,5.0,2000,2000,false
+267,Xiangqi.lud,MINIMAX,500.0,750.0,5.0,2000,312,true
+271,English Draughts.lud,MINIMAX,250.0,984.375,5.0,2000,65,true
+272,English Draughts.lud,UCT,750.0,15.625,5.0,2000,68,true
+269,Chess.lud,MINIMAX,500.0,250.0,5.0,2000,411,true
+273,Reversi.lud,UCT,750.0,15.625,5.0,2000,63,true
+263,Xiangqi.lud,UCT,500.0,250.0,5.0,2000,2000,false
+275,Chess.lud,MINIMAX,15.625,15.625,5.0,2000,100,true
+265,Xiangqi.lud,MINIMAX,500.0,250.0,5.0,2000,2000,false
+266,Xiangqi.lud,MINIMAX,500.0,15.625,5.0,2000,2000,false
+278,Go.lud,UCT,500.0,500.0,5.0,2000,107,true
+280,Chess.lud,MINIMAX,500.0,250.0,5.0,2000,327,true
+274,Go.lud,MINIMAX,15.625,250.0,5.0,2000,948,true
+276,Shogi.lud,UCT,500.0,15.625,5.0,2000,833,true
+282,Fanorona.lud,UCT,250.0,500.0,5.0,2000,94,true
+284,Reversi.lud,MINIMAX,15.625,984.375,5.0,2000,45,true
+283,Go.lud,UCT,984.375,750.0,5.0,2000,269,true
+286,Reversi.lud,UCT,250.0,250.0,5.0,2000,62,true
+279,Shogi.lud,UCT,15.625,250.0,5.0,2000,807,true
+270,Xiangqi.lud,MINIMAX,15.625,250.0,5.0,2000,2000,false
+289,Chess.lud,UCT,984.375,500.0,5.0,2000,85,true
+290,Reversi.lud,MINIMAX,15.625,15.625,5.0,2000,62,true
+287,Go.lud,MINIMAX,984.375,500.0,5.0,2000,679,true
+292,International Draughts.lud,UCT,984.375,500.0,5.0,2000,115,true
+293,English Draughts.lud,MINIMAX,984.375,250.0,5.0,2000,46,true
+277,International Draughts.lud,UCT,750.0,250.0,5.0,2000,2000,false
+294,International Draughts.lud,MINIMAX,750.0,15.625,5.0,2000,82,true
+295,Connect Four.lud,UCT,15.625,500.0,5.0,2000,40,true
+296,Fanorona.lud,MINIMAX,750.0,500.0,5.0,2000,76,true
+297,Reversi.lud,UCT,750.0,750.0,5.0,2000,62,true
+299,Connect Four.lud,UCT,250.0,250.0,5.0,2000,37,true
+298,Reversi.lud,UCT,15.625,250.0,5.0,2000,63,true
+288,Go.lud,UCT,750.0,500.0,5.0,2000,957,true
+302,English Draughts.lud,UCT,750.0,15.625,5.0,2000,81,true
+281,Xiangqi.lud,UCT,15.625,15.625,5.0,2000,2000,false
+304,Connect Four.lud,MINIMAX,250.0,984.375,5.0,2000,24,true
+305,Fanorona.lud,MINIMAX,750.0,984.375,5.0,2000,44,true
+306,International Draughts.lud,MINIMAX,15.625,984.375,5.0,2000,85,true
+285,Shogi.lud,MINIMAX,15.625,750.0,5.0,2000,2000,false
+308,Connect Four.lud,MINIMAX,500.0,984.375,5.0,2000,18,true
+301,Xiangqi.lud,MINIMAX,984.375,750.0,5.0,2000,691,true
+307,Fanorona.lud,UCT,984.375,984.375,5.0,2000,101,true
+311,Reversi.lud,MINIMAX,15.625,15.625,5.0,2000,62,true
+309,Chess.lud,UCT,15.625,500.0,5.0,2000,418,true
+312,Chess.lud,UCT,250.0,750.0,5.0,2000,578,true
+300,English Draughts.lud,UCT,500.0,15.625,5.0,2000,1334,true
+315,Reversi.lud,UCT,15.625,984.375,5.0,2000,62,true
+291,Xiangqi.lud,UCT,500.0,250.0,5.0,2000,2000,false
+317,Go.lud,MINIMAX,984.375,500.0,5.0,2000,163,true
+303,Shogi.lud,MINIMAX,500.0,750.0,5.0,2000,2000,false
+314,Go.lud,MINIMAX,500.0,750.0,5.0,2000,1124,true
+320,Fanorona.lud,MINIMAX,15.625,984.375,5.0,2000,21,true
+310,International Draughts.lud,MINIMAX,500.0,500.0,5.0,2000,2000,false
+322,Connect Four.lud,MINIMAX,750.0,15.625,5.0,2000,21,true
+316,Xiangqi.lud,MINIMAX,984.375,750.0,5.0,2000,1331,true
+323,Connect Four.lud,MINIMAX,15.625,500.0,5.0,2000,32,true
+324,English Draughts.lud,MINIMAX,250.0,250.0,5.0,2000,64,true
+326,International Draughts.lud,MINIMAX,250.0,500.0,5.0,2000,80,true
+325,Go.lud,UCT,250.0,15.625,5.0,2000,152,true
+328,Go.lud,UCT,984.375,984.375,5.0,2000,137,true
+319,Go.lud,UCT,750.0,750.0,5.0,2000,1027,true
+329,International Draughts.lud,MINIMAX,500.0,500.0,5.0,2000,154,true
+330,Chess.lud,MINIMAX,984.375,500.0,5.0,2000,124,true
+331,Reversi.lud,MINIMAX,250.0,984.375,5.0,2000,64,true
+313,Xiangqi.lud,MINIMAX,15.625,250.0,5.0,2000,2000,false
+334,Connect Four.lud,UCT,250.0,984.375,5.0,2000,20,true
+333,International Draughts.lud,MINIMAX,250.0,750.0,5.0,2000,94,true
+336,English Draughts.lud,MINIMAX,15.625,250.0,5.0,2000,90,true
+332,Go.lud,UCT,750.0,500.0,5.0,2000,566,true
+318,English Draughts.lud,UCT,500.0,984.375,5.0,2000,2000,false
+338,Go.lud,UCT,250.0,15.625,5.0,2000,121,true
+335,Shogi.lud,MINIMAX,500.0,500.0,5.0,2000,2000,false
+321,English Draughts.lud,UCT,750.0,250.0,5.0,2000,2000,false
+342,Xiangqi.lud,UCT,750.0,750.0,5.0,2000,66,true
+343,Reversi.lud,MINIMAX,750.0,500.0,5.0,2000,65,true
+341,Shogi.lud,UCT,15.625,984.375,5.0,2000,317,true
+345,Xiangqi.lud,UCT,984.375,15.625,5.0,2000,99,true
+346,Fanorona.lud,MINIMAX,250.0,750.0,5.0,2000,40,true
+327,Xiangqi.lud,MINIMAX,750.0,750.0,5.0,2000,2000,false
+348,Reversi.lud,UCT,750.0,984.375,5.0,2000,62,true
+347,Chess.lud,MINIMAX,15.625,250.0,5.0,2000,221,true
+349,Reversi.lud,MINIMAX,750.0,250.0,5.0,2000,62,true
+351,Reversi.lud,UCT,984.375,750.0,5.0,2000,63,true
+352,Xiangqi.lud,MINIMAX,500.0,984.375,5.0,2000,54,true
+353,Shogi.lud,UCT,984.375,500.0,5.0,2000,227,true
+337,Xiangqi.lud,MINIMAX,984.375,250.0,5.0,2000,2000,false
+354,Fanorona.lud,MINIMAX,250.0,15.625,5.0,2000,61,true
+356,English Draughts.lud,UCT,984.375,500.0,5.0,2000,152,true
+357,English Draughts.lud,MINIMAX,750.0,250.0,5.0,2000,591,true
+339,Go.lud,MINIMAX,500.0,750.0,5.0,2000,2000,false
+358,Connect Four.lud,MINIMAX,750.0,15.625,5.0,2000,31,true
+359,Chess.lud,MINIMAX,750.0,250.0,5.0,2000,129,true
+361,Connect Four.lud,MINIMAX,984.375,250.0,5.0,2000,7,true
+350,Shogi.lud,UCT,15.625,750.0,5.0,2000,826,true
+340,International Draughts.lud,MINIMAX,500.0,750.0,5.0,2000,2000,false
+363,Fanorona.lud,MINIMAX,750.0,500.0,5.0,2000,44,true
+362,English Draughts.lud,MINIMAX,750.0,500.0,5.0,2000,2000,false
+364,International Draughts.lud,MINIMAX,15.625,750.0,5.0,2000,96,true
+366,Connect Four.lud,UCT,250.0,750.0,5.0,2000,38,true
+368,English Draughts.lud,UCT,250.0,984.375,5.0,2000,60,true
+367,English Draughts.lud,MINIMAX,500.0,750.0,5.0,2000,219,true
+369,International Draughts.lud,UCT,250.0,250.0,5.0,2000,126,true
+370,Fanorona.lud,MINIMAX,250.0,750.0,5.0,2000,32,true
+371,Xiangqi.lud,UCT,984.375,15.625,5.0,2000,113,true
+344,Shogi.lud,MINIMAX,15.625,500.0,5.0,2000,2000,false
+355,Shogi.lud,MINIMAX,984.375,15.625,5.0,2000,2000,false
+375,English Draughts.lud,MINIMAX,250.0,984.375,5.0,2000,82,true
+372,Go.lud,MINIMAX,750.0,750.0,5.0,2000,1598,true
+360,Shogi.lud,MINIMAX,984.375,984.375,5.0,2000,2000,false
+377,Fanorona.lud,MINIMAX,750.0,984.375,5.0,2000,56,true
+379,International Draughts.lud,MINIMAX,15.625,250.0,5.0,2000,110,true
+365,English Draughts.lud,UCT,750.0,500.0,5.0,2000,2000,false
+378,Fanorona.lud,UCT,984.375,15.625,5.0,2000,175,true
+381,Connect Four.lud,MINIMAX,750.0,750.0,5.0,2000,21,true
+374,Shogi.lud,UCT,500.0,250.0,5.0,2000,1483,true
+373,Fanorona.lud,UCT,250.0,750.0,5.0,2000,2000,false
+385,Reversi.lud,MINIMAX,15.625,750.0,5.0,2000,64,true
+386,Connect Four.lud,MINIMAX,750.0,15.625,5.0,2000,33,true
+380,English Draughts.lud,MINIMAX,15.625,250.0,5.0,2000,2000,false
+387,Go.lud,UCT,500.0,750.0,5.0,2000,138,true
+389,Fanorona.lud,MINIMAX,984.375,15.625,5.0,2000,36,true
+388,Chess.lud,UCT,984.375,984.375,5.0,2000,169,true
+390,Shogi.lud,UCT,984.375,15.625,5.0,2000,80,true
+384,Go.lud,MINIMAX,750.0,750.0,5.0,2000,1005,true
+393,Chess.lud,MINIMAX,500.0,750.0,5.0,2000,344,true
+394,Chess.lud,MINIMAX,250.0,984.375,5.0,2000,54,true
+395,International Draughts.lud,MINIMAX,984.375,250.0,5.0,2000,105,true
+396,International Draughts.lud,UCT,15.625,750.0,5.0,2000,99,true
+397,Reversi.lud,MINIMAX,984.375,500.0,5.0,2000,61,true
+376,Xiangqi.lud,MINIMAX,500.0,750.0,5.0,2000,2000,false
+399,Reversi.lud,MINIMAX,750.0,250.0,5.0,2000,63,true
+382,Xiangqi.lud,UCT,250.0,750.0,5.0,2000,2000,false
+401,Connect Four.lud,UCT,984.375,15.625,5.0,2000,9,true
+400,International Draughts.lud,UCT,500.0,984.375,5.0,2000,336,true
+403,Reversi.lud,MINIMAX,984.375,500.0,5.0,2000,63,true
+383,Shogi.lud,UCT,500.0,750.0,5.0,2000,2000,false
+405,Fanorona.lud,MINIMAX,750.0,984.375,5.0,2000,46,true
+406,English Draughts.lud,MINIMAX,984.375,15.625,5.0,2000,134,true
+407,Fanorona.lud,UCT,15.625,500.0,5.0,2000,43,true
+392,Xiangqi.lud,UCT,750.0,15.625,5.0,2000,2000,false
+409,Fanorona.lud,MINIMAX,15.625,250.0,5.0,2000,41,true
+391,Fanorona.lud,UCT,500.0,750.0,5.0,2000,2000,false
+410,Reversi.lud,UCT,984.375,984.375,5.0,2000,62,true
+411,Reversi.lud,UCT,750.0,750.0,5.0,2000,63,true
+413,Connect Four.lud,UCT,500.0,250.0,5.0,2000,37,true
+412,Chess.lud,MINIMAX,15.625,250.0,5.0,2000,264,true
+404,Go.lud,MINIMAX,984.375,15.625,5.0,2000,1611,true
+398,Xiangqi.lud,UCT,250.0,15.625,5.0,2000,2000,false
+417,English Draughts.lud,UCT,15.625,15.625,5.0,2000,50,true
+418,International Draughts.lud,UCT,500.0,250.0,5.0,2000,143,true
+419,Connect Four.lud,UCT,250.0,15.625,5.0,2000,37,true
+414,Go.lud,MINIMAX,984.375,500.0,5.0,2000,923,true
+402,Shogi.lud,MINIMAX,15.625,15.625,5.0,2000,2000,false
+408,English Draughts.lud,UCT,15.625,15.625,5.0,2000,1689,true
+416,Go.lud,MINIMAX,750.0,15.625,5.0,2000,576,true
+424,Connect Four.lud,MINIMAX,984.375,984.375,5.0,2000,27,true
+423,Shogi.lud,MINIMAX,15.625,984.375,5.0,2000,167,true
+426,Connect Four.lud,UCT,250.0,750.0,5.0,2000,42,true
+422,Chess.lud,UCT,984.375,984.375,5.0,2000,227,true
+425,Fanorona.lud,UCT,500.0,15.625,5.0,2000,92,true
+421,Chess.lud,UCT,15.625,500.0,5.0,2000,573,true
+429,Go.lud,UCT,15.625,500.0,5.0,2000,199,true
+430,Xiangqi.lud,UCT,15.625,984.375,5.0,2000,122,true
+431,Connect Four.lud,UCT,250.0,984.375,5.0,2000,40,true
+420,Shogi.lud,MINIMAX,500.0,250.0,5.0,2000,799,true
+427,Chess.lud,UCT,500.0,500.0,5.0,2000,512,true
+415,Xiangqi.lud,UCT,750.0,750.0,5.0,2000,2000,false
+428,English Draughts.lud,UCT,984.375,250.0,5.0,2000,810,true

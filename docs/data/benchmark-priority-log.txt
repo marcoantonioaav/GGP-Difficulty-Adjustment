@@ -1,0 +1,7 @@
+﻿Benchmark priority log
+2026-10-24 13:36  started at BelowNormal (shared machine, Risk RL jobs at Normal)
+2026-10-24 13:43:24  switched to Normal (approved by the user via the Risk session)
+Games finished before the switch (task ids, played entirely at BelowNormal): 56 117 196 173 175 133 18 60 63 108 32 184 54
+Games running at the switch were played partly at BelowNormal.
+Games in progress at the switch (from queue order): 94 39 147 114 55 109
+2026-10-25 16:25:59  these 19 rows moved to benchmark-belownormal-replaced.csv and replayed at Normal.
