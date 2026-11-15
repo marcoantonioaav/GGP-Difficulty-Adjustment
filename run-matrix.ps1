@@ -278,6 +278,15 @@ if ($Affinity -ne 0) {
     }
     Set-Content -Path $affinityFile -Value ("0x{0:X}" -f $Affinity) -Encoding ASCII
 }
+# Pinned from birth: the launcher pins itself to the instance's mask, so its javac and its JVMs inherit
+# the mask when they are created (a JVM pinned after Start-Process ran unpinned for its first moments,
+# and javac, ~10 s of CPU, not at all: on an SMT sibling of a running game it would load that game's core).
+# The mask can change live (the affinity file), so this runs again before each launch.
+function Set-LauncherAffinity {
+    $mask = if ($Affinity -ne 0) { $Affinity } else { Read-AffinityFile }
+    if ($mask -ne 0) { [Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity = [IntPtr]$mask }
+}
+Set-LauncherAffinity
 # A stop file left from an earlier stop is stale. Removed before compiling, so that a -Stop arriving from
 # here on is seen by the check before each JVM launch.
 Remove-Item $stopFile -ErrorAction SilentlyContinue
@@ -378,6 +387,7 @@ while ($true) {
         $Affinity = $fileMask
         $Workers = Count-Cpus $Affinity
     }
+    Set-LauncherAffinity
     Start-LoadSampler
     $jvmArgs = $jvmOptions + @("--workers", "$Workers", "--cpu-load-file", $loadLog,
         "--stop-file", ($stopFile -replace '\\', '/')) + $searchArgs
