@@ -6,7 +6,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.EOFException;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.ObjectInputStream;
@@ -177,21 +176,7 @@ public final class RedundantCheckpointStore<T extends Serializable>
             fileOut.getFD().sync();
         }
 
-        try
-        {
-            Files.move(
-                temp,
-                target,
-                StandardCopyOption.ATOMIC_MOVE,
-                StandardCopyOption.REPLACE_EXISTING
-            );
-        }
-        catch (final AtomicMoveNotSupportedException e)
-        {
-            // Still safe with the two-slot design: the newest valid OTHER slot
-            // remains untouched while this target is replaced.
-            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
-        }
+        moveWithRetry(temp, target);
 
         // Best-effort directory sync. This generally works on Unix-like systems;
         // some Windows/JDK/filesystem combinations do not permit opening a
@@ -199,12 +184,58 @@ public final class RedundantCheckpointStore<T extends Serializable>
         forceDirectoryBestEffort(directory);
     }
 
+    /**
+     * On Windows, replacing a file fails while another process (a status
+     * reader, antivirus, backup) has it open; retry for a while before giving up.
+     */
+    private static void moveWithRetry(final Path temp, final Path target) throws IOException
+    {
+        for (int attempt = 0; ; ++attempt)
+        {
+            try
+            {
+                try
+                {
+                    Files.move(
+                        temp,
+                        target,
+                        StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING
+                    );
+                }
+                catch (final AtomicMoveNotSupportedException e)
+                {
+                    // Still safe with the two-slot design: the newest valid OTHER slot
+                    // remains untouched while this target is replaced.
+                    Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+                }
+                return;
+            }
+            catch (final java.nio.file.FileSystemException e)
+            {
+                if (attempt >= 50)
+                    throw e;
+                try
+                {
+                    Thread.sleep(100L * Math.min(10, attempt + 1));
+                }
+                catch (final InterruptedException interrupted)
+                {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
+        }
+    }
+
     private Slot<T> readSlot(final Path path) throws IOException
     {
         if (!Files.isRegularFile(path))
             return null;
 
-        try (FileInputStream fileIn = new FileInputStream(path.toFile());
+        // Files.newInputStream (unlike FileInputStream) opens with FILE_SHARE_DELETE on
+        // Windows, so a reader never makes the writer's replace fail.
+        try (java.io.InputStream fileIn = Files.newInputStream(path);
              BufferedInputStream bufferedIn = new BufferedInputStream(fileIn);
              DataInputStream in = new DataInputStream(bufferedIn))
         {

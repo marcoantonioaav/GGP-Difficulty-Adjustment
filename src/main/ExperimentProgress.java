@@ -22,6 +22,19 @@ public final class ExperimentProgress implements Serializable
     private final String experimentSignature;
     private final HashMap<String, OutcomeSeries> outcomesByKey = new HashMap<String, OutcomeSeries>();
     private long completedGames;
+    /**
+     * Length of every game played since lengths were recorded, in play order:
+     * steps, negated when the max-steps cap ended the game. Null in
+     * checkpoints written before this field existed.
+     */
+    private java.util.ArrayList<Integer> gameLengths;
+    /**
+     * Mean search effort per searched move of every game, in play order
+     * (MCTS iterations or alpha-beta depth). Null in older checkpoints.
+     */
+    private java.util.ArrayList<Float> gameSearchEffort;
+    /** Number of recorded games drawn by an official draw rule missing from Ludii. */
+    private long noProgressDraws;
     private boolean searchComplete;
     private final ArrayList<BetaConfig> finalConfigurations = new ArrayList<BetaConfig>();
 
@@ -30,6 +43,23 @@ public final class ExperimentProgress implements Serializable
         if (experimentSignature == null || experimentSignature.trim().isEmpty())
             throw new IllegalArgumentException("experimentSignature cannot be blank");
         this.experimentSignature = experimentSignature;
+    }
+
+    /**
+     * Copy of every stored game outcome under a new signature, with the search
+     * marked incomplete, so the control flow can be replayed under new rules.
+     */
+    public static ExperimentProgress reuseOutcomes(final String newSignature, final ExperimentProgress source)
+    {
+        final ExperimentProgress copy = new ExperimentProgress(newSignature);
+        for (final java.util.Map.Entry<String, OutcomeSeries> entry : source.outcomesByKey.entrySet())
+        {
+            final OutcomeSeries series = copy.getOrCreate(entry.getKey());
+            for (int i = 0; i < entry.getValue().size(); ++i)
+                series.add(entry.getValue().get(i));
+        }
+        copy.completedGames = source.completedGames;
+        return copy;
     }
 
     public String experimentSignature()
@@ -70,9 +100,53 @@ public final class ExperimentProgress implements Serializable
         return series;
     }
 
+    /** Every outcome-series key, in no particular order. */
+    public java.util.Set<String> keys()
+    {
+        return java.util.Collections.unmodifiableSet(outcomesByKey.keySet());
+    }
+
     public OutcomeSeries get(final String key)
     {
         return outcomesByKey.get(key);
+    }
+
+    /** Records one game, including its length and whether the step cap cut it short. */
+    public void appendOutcome(
+        final String key, final byte outcome, final int steps, final boolean cut,
+        final boolean noProgressDraw, final float meanEffort)
+    {
+        appendOutcome(key, outcome);
+        if (noProgressDraw)
+            noProgressDraws++;
+        if (gameLengths == null)
+            gameLengths = new java.util.ArrayList<Integer>();
+        gameLengths.add(Integer.valueOf(cut ? -steps : steps));
+        if (gameSearchEffort == null)
+            gameSearchEffort = new java.util.ArrayList<Float>();
+        gameSearchEffort.add(Float.valueOf(meanEffort));
+    }
+
+    /** Recorded games drawn by an official draw rule missing from Ludii. */
+    public long noProgressDraws()
+    {
+        return noProgressDraws;
+    }
+
+    /** Mean search effort per searched move of every recorded game, in play order. */
+    public List<Float> gameSearchEffort()
+    {
+        return gameSearchEffort == null
+            ? java.util.Collections.<Float>emptyList()
+            : java.util.Collections.unmodifiableList(gameSearchEffort);
+    }
+
+    /** Game lengths in play order; negative = cut at the step cap. Empty if never recorded. */
+    public List<Integer> gameLengths()
+    {
+        return gameLengths == null
+            ? java.util.Collections.<Integer>emptyList()
+            : java.util.Collections.unmodifiableList(gameLengths);
     }
 
     public void appendOutcome(final String key, final byte outcome)

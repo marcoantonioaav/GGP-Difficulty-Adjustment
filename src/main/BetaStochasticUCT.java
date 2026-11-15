@@ -8,7 +8,7 @@ import search.mcts.playout.RandomPlayout;
 import search.mcts.selection.SelectionStrategy;
 import search.mcts.selection.UCB1;
 
-public class BetaStochasticUCT extends MCTS {
+public class BetaStochasticUCT extends MCTS implements SearchEffortReporting {
     public BetaStochasticUCT(float alpha, float beta) {
         super(
             new UCB1(Math.sqrt(2.0)), 
@@ -40,5 +40,15 @@ public class BetaStochasticUCT extends MCTS {
 
     public float getBeta() {
         return ((BetaStochasticSelection)finalMoveSelectionStrategy).getBeta();
+    }
+
+    @Override
+    public int lastSearchEffort() {
+        return getNumMctsIterations();
+    }
+
+    @Override
+    public String searchEffortUnit() {
+        return "MCTS iterations/move";
     }
 }

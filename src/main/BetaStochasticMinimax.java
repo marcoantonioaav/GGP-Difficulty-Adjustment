@@ -8,8 +8,11 @@ import other.context.Context;
 import other.move.Move;
 import search.minimax.AlphaBetaSearch;
 
-public class BetaStochasticMinimax extends AlphaBetaSearch
+public class BetaStochasticMinimax extends AlphaBetaSearch implements SearchEffortReporting
 {
+    /** Depth of the last completed iterative-deepening search, parsed from Ludii's report. */
+    private int lastCompletedDepth = 0;
+
     private float alpha = 0.5f;
     private float beta = 0.5f;
     private boolean minMaxNormalize = false;
@@ -17,6 +20,13 @@ public class BetaStochasticMinimax extends AlphaBetaSearch
     public static final float MAX = 1;
     public static final float MIN = -MAX;
     public static final float NEUTRAL = (MIN + MAX) / 2;
+
+    /**
+     * Ludii's AlphaBetaSearch.scoreToValueEst maps proven wins/losses to +1/-1
+     * but squeezes every heuristic (non-terminal) evaluation into
+     * [-LUDII_HEURISTIC_BOUND, +LUDII_HEURISTIC_BOUND].
+     */
+    private static final float LUDII_HEURISTIC_BOUND = 0.8f;
 
     public BetaStochasticMinimax(final float alpha, final float beta)
     {
@@ -79,10 +89,13 @@ public class BetaStochasticMinimax extends AlphaBetaSearch
          *   - currentRootMoves
          *   - rootValueEstimates
          *
-         * rootValueEstimates contains values in approximately [-1, 1].
+         * rootValueEstimates contains +1/-1 for proven wins/losses and
+         * heuristic evaluations squeezed into [-0.8, 0.8]; see
+         * rescaleLudiiValue.
          */
         final Move fallbackMove =
             super.selectAction(game, context, maxSeconds, maxIterations, maxDepth);
+        lastCompletedDepth = parseDepth(analysisReport);
 
         if
         (
@@ -114,15 +127,12 @@ public class BetaStochasticMinimax extends AlphaBetaSearch
         {
             final Move move = currentRootMoves.get(i);
 
-            /*
-             * AlphaBetaSearch stores value estimates in [-1, 1].
-             * Your old MCTS selector also expected scores in [-1, 1],
-             * then mapped them into [0, 1].
-             */
             float score = rootValueEstimates.get(i);
 
             if (Float.isNaN(score) || Float.isInfinite(score))
                 score = NEUTRAL;
+            else
+                score = rescaleLudiiValue(score);
 
             moves.add(move);
             ratedValues.add(Float.valueOf(normalizeTo0To1(score)));
@@ -185,6 +195,19 @@ public class BetaStochasticMinimax extends AlphaBetaSearch
         return selectedMove;
     }
 
+    /**
+     * Undoes Ludii's squeeze so heuristic evaluations use the full [-1, 1]
+     * range, the same scale the MCTS selector gets; proven wins/losses stay
+     * at +1/-1.
+     */
+    static float rescaleLudiiValue(final float score)
+    {
+        if (score >= MAX || score <= MIN)
+            return score >= MAX ? MAX : MIN;
+        final float rescaled = score / LUDII_HEURISTIC_BOUND;
+        return Math.max(MIN, Math.min(MAX, rescaled));
+    }
+
     private float normalizeTo0To1(final float score)
     {
         float normalised = (score - MIN) / (MAX - MIN);
@@ -214,6 +237,36 @@ public class BetaStochasticMinimax extends AlphaBetaSearch
     public float getBeta()
     {
         return beta;
+    }
+
+    /**
+     * Ludii's AlphaBetaSearch reports e.g. "... completed search of depth 4."
+     * or "... found a proven win at depth 3."; returns 0 if there is no depth.
+     */
+    private static int parseDepth(final String report)
+    {
+        if (report == null)
+            return 0;
+        final int at = report.lastIndexOf("depth ");
+        if (at < 0)
+            return 0;
+        int i = at + "depth ".length();
+        int depth = 0;
+        while (i < report.length() && Character.isDigit(report.charAt(i)))
+            depth = depth * 10 + (report.charAt(i++) - '0');
+        return depth;
+    }
+
+    @Override
+    public int lastSearchEffort()
+    {
+        return lastCompletedDepth;
+    }
+
+    @Override
+    public String searchEffortUnit()
+    {
+        return "alpha-beta depth/move";
     }
 
     public boolean getMinMaxNormalize()
