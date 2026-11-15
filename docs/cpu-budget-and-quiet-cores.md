@@ -1,0 +1,75 @@
+# Thinking time, CPU budget and quiet cores (v7)
+
+How v7 makes sure every recorded game's agents searched with the intended computing power, and what
+limitation remains. Decisions taken with the user on 2026-11-07/08.
+
+## CPU-time budget (since v6)
+
+Thinking time is **5 s of CPU time on the search thread per move**, not 5 s of wall-clock time.
+Under the old wall-clock budget, Java's garbage-collection pauses stopped all games for 8-17% of each
+move with 3 parallel games and about 29% with 6 (v5 ran mostly with 6), and the loss varied with load.
+
+- UCT (Ludii MCTS) grows the same tree in timed chunks, each an ordinary Ludii search ending at its own
+  deadline, with the root preserved between chunks; a final zero-iteration call selects the move and
+  reuses the tree as a single search would. Verified: the root's visit count grows monotonically across
+  chunks, and tree reuse still works.
+- Minimax (Ludii alpha-beta) gets a long deadline, and a watchdog sets Ludii's interrupt flag once the
+  search thread has had its budget; Ludii checks that flag exactly where it checks its deadline.
+- A move that cannot get its budget within 10x its time in wall-clock (machine starved) marks the game
+  as starved; starved games are **not recorded** and are replayed.
+- Pilot (2026-11-08, 1,082 moves): every move got >= 99.7% of its budget, none starved.
+
+## Quiet SMT siblings (v7)
+
+The CPU budget cannot see one thing: another thread running at the same time on the **same physical
+core** (the core's second hardware thread, "SMT sibling") slows the search per CPU-second.
+
+- Synthetic memory-heavy sibling load: 20% / 40% / 60% busy gives Minimax 0.85 / 0.65 / 0.50 and
+  UCT 0.88 / 0.72 / 0.63 of idle speed (`build/pilot/analyse-sibling-test.py`).
+- The machine's **real** background load below 20% costs about **0.3% of search speed per percentage
+  point** (pooled 95% CI about 0.1-0.5%), and clearly more above 20%
+  (`build/pilot/analyse-real-sibling-load.py`, benchmarks on fixed positions joined with per-CPU load).
+- Games run on cores 4-5 only (CPUs 8 and 10); core 3 is left empty because Windows kernel work
+  concentrates on it. Their siblings (CPUs 9 and 11) are logged every 5 s (`sample-cpu-load.ps1` ->
+  `build/logs/cpu-load.csv`, with user/kernel split).
+- A game is recorded only if its siblings' **mean load over the game is at most 8%**
+  (`CoreLoadMonitor.MAX_MEAN_SIBLING_LOAD`); otherwise, or if the load is unknown, it is replayed.
+  A 3% threshold was tried first and recorded none of 49 games in a day (median 6.8%); the user chose
+  8%. The 35 games of the first v7 day within 8% were rebuilt into the v7 checkpoints from the game
+  audit log, in start order (`AuditRebuild`; the 3% data is kept as `*-threshold3-20261108`).
+- Every game played, recorded or not, has a row in `build/logs/games-difficulty-checkpoints-v7.csv`
+  (CPU totals, minimum CPU share, starved moves, sibling load, status).
+
+## Graceful stops (since 2026-11-14)
+
+The machine is shared, and its coordinator pauses all experiments now and then (`pause-all`). Since
+2026-11-14, a pause stops every game at its next move boundary instead of killing the JVM
+(`run-matrix.ps1 -Stop` writes a stop file; the JVM exits with code 4 within seconds; it is killed only
+if it has not stopped after 110 s, and then its games in progress are lost and replayed).
+
+- **Minimax games in progress are saved and continue from the same ply** after the pause: the moves
+  played (as indices into each position's legal moves, which Ludii generates in a fixed order), the
+  timings and effort so far, and the sibling load of the time already played. On resume the moves are
+  replayed and the position is checked against the saved one; a mismatch would replay the game from the
+  start instead. This keeps the agent's behaviour unchanged because Ludii's alpha-beta keeps no search
+  state between moves (its transposition table is allocated and freed inside every search). A new JVM
+  searches slower until the JIT has compiled the search code, so before continuing, a throwaway agent
+  searches the saved position 3 times with the normal budget. A saved game is continued only by the
+  same code (a digest of the matrix source is stored with it); after any code change it is replayed
+  from the start. Verified for all 9 games
+  (`GracefulStopSelfTest`): a stopped and resumed game reaches the same position, and with a
+  deterministic agent plays the same moves as an unbroken game.
+- **UCT games in progress are dropped and replayed** (user decision 2026-11-14): Ludii's MCTS reuses its
+  tree from move to move, and that tree (up to ~1.5 GB, one full game state per node) cannot be saved,
+  so a resumed game's next move would search from a fresh tree, unlike an unbroken game.
+- A resumed game's sibling load is the mean over the time actually played (the pause is excluded); the
+  audit log's `segments` column counts its stretches of play, and the `SUSPENDED` and
+  `DISCARDED_STOPPED` rows mark where a stop interrupted a game.
+
+## Limitation (for the write-up)
+
+Games were recorded when the second hardware threads of their cores averaged at most 8% load. With
+real background load costing about 0.3% of search speed per percentage point (95% CI up to about
+0.5%), the agents may have searched up to about 2-4% less than on fully idle cores, varying from game
+to game with the machine's background activity (desktop compositor, kernel work). Turning off SMT
+would remove this effect; it was kept on because the machine is shared with other projects.
