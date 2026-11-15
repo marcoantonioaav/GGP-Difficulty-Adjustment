@@ -1,2 +1,7 @@
 /bin/
 /difficulty-checkpoints
+/build/
+/difficulty-checkpoints-v5
+/difficulty-checkpoints-v6
+/difficulty-checkpoints-v7*
+hs_err_pid*.log
