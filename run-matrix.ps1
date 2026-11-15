@@ -254,8 +254,12 @@ function Test-Affinity([long]$mask) {
 }
 
 function Read-AffinityFile {
-    if (-not (Test-Path $affinityFile)) { return 0L }
-    $text = (Get-Content $affinityFile -Raw).Trim()
+    # The coordinator rewrites this file live: one that vanished or is empty between the check and the
+    # read means "no mask from the file" (the current one is kept), not an error that ends the launcher.
+    $raw = $null
+    try { $raw = Get-Content $affinityFile -Raw -ErrorAction Stop } catch { return 0L }
+    if (-not $raw) { return 0L }
+    $text = $raw.Trim()
     try { $mask = [Convert]::ToInt64(($text -replace '^0[xX]', ''), 16) } catch { $mask = 0L }
     if (Test-Affinity $mask) { return $mask }
     Log "Ignoring $affinityFile`: '$text' is not a mask of this machine's CPUs."

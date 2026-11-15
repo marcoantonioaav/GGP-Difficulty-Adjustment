@@ -31,9 +31,15 @@ $priority = "AboveNormal"
 # pause.ps1 recorded it as running: one stopped on purpose (e.g. by the priority manager, 2026-11-14:
 # big-trees held while TEM needs the RAM) stays stopped through pause-all/resume-all and logons, until
 # it is started by hand (run-matrix.ps1 -Detach -Name <instance> ..., which removes the .paused file).
-$recorded = (Test-Path $state) -and -not $AtLogon
+$recordedNames = $null
+if (-not $AtLogon) {
+    # Read once, tolerating a file that vanished since pause.ps1 wrote it (e.g. an overlapping resume
+    # already consumed it): then nothing counts as recorded, so a .paused instance stays stopped.
+    try { $recordedNames = @(Get-Content $state -ErrorAction Stop | Where-Object { $_.Trim() }) } catch { $recordedNames = $null }
+}
+$recorded = $null -ne $recordedNames
 $started = @()
-$wanted = if ($recorded) { @(Get-Content $state | Where-Object { $_.Trim() }) } else { @($instances.Keys) }
+$wanted = if ($recorded) { $recordedNames } else { @($instances.Keys) }
 foreach ($name in $wanted) {
     if (-not $instances.Contains($name)) { Write-Host "Unknown instance $name (not in resume.ps1); skipped"; continue }
     if (Test-Path (Join-Path $logs "$name.done")) { Write-Host "$name finished"; continue }
