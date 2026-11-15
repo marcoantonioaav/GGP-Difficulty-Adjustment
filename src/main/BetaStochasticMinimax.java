@@ -1,7 +1,9 @@
 package main;
-import java.util.ArrayList;
-
-import org.apache.commons.math3.distribution.BetaDistribution;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import game.Game;
 import other.context.Context;
@@ -12,6 +14,17 @@ public class BetaStochasticMinimax extends AlphaBetaSearch implements SearchEffo
 {
     /** Depth of the last completed iterative-deepening search, parsed from Ludii's report. */
     private int lastCompletedDepth = 0;
+
+    private final SearchCpuMeter cpuMeter = new SearchCpuMeter();
+    private boolean lastStarved = false;
+
+    /** Interrupts searches that have had their CPU budget (shared by all instances). */
+    private static final ScheduledExecutorService WATCHDOG = Executors.newSingleThreadScheduledExecutor(runnable ->
+    {
+        final Thread thread = new Thread(runnable, "alpha-beta-cpu-budget");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     private float alpha = 0.5f;
     private float beta = 0.5f;
@@ -93,8 +106,7 @@ public class BetaStochasticMinimax extends AlphaBetaSearch implements SearchEffo
          * heuristic evaluations squeezed into [-0.8, 0.8]; see
          * rescaleLudiiValue.
          */
-        final Move fallbackMove =
-            super.selectAction(game, context, maxSeconds, maxIterations, maxDepth);
+        final Move fallbackMove = searchWithCpuBudget(game, context, maxSeconds, maxIterations, maxDepth);
         lastCompletedDepth = parseDepth(analysisReport);
 
         if
@@ -110,6 +122,57 @@ public class BetaStochasticMinimax extends AlphaBetaSearch implements SearchEffo
         return selectMoveByAlphaBetaRootValues(fallbackMove);
     }
 
+    /**
+     * Thinking time is a CPU-time budget: {@code maxSeconds} of CPU on the
+     * search thread, so garbage-collection pauses and other time the search is
+     * not running do not count (see {@link SearchCpuMeter}).
+     *
+     * <p>Ludii's alpha-beta searches on the calling thread. It gets a long
+     * wall-clock deadline (the starvation cap), and a watchdog sets Ludii's
+     * interrupt flag once the thread has had its budget; Ludii checks that
+     * flag at exactly the points where it checks its deadline, and handles
+     * both the same way.</p>
+     */
+    private Move searchWithCpuBudget
+    (
+        final Game game,
+        final Context context,
+        final double maxSeconds,
+        final int maxIterations,
+        final int maxDepth
+    )
+    {
+        final long thread = Thread.currentThread().getId();
+        final long budget = SearchCpuMeter.budgetNanos(maxSeconds);
+        final long cpuStart = SearchCpuMeter.cpuTime(thread);
+        final AtomicBoolean interrupted = new AtomicBoolean();
+        final AtomicBoolean finished = new AtomicBoolean();
+        setWantsInterrupt(false);
+        final ScheduledFuture<?> watchdog = WATCHDOG.scheduleAtFixedRate(() ->
+        {
+            if (!finished.get() && !interrupted.get() && SearchCpuMeter.cpuTime(thread) - cpuStart >= budget)
+            {
+                interrupted.set(true);
+                setWantsInterrupt(true);
+            }
+        }, 1L, 1L, TimeUnit.MILLISECONDS);
+        final double maxWallSeconds = maxSeconds * SearchCpuMeter.MAX_WALL_FACTOR;
+        try
+        {
+            return cpuMeter.measure(
+                new long[] {thread},
+                () -> super.selectAction(game, context, maxWallSeconds, maxIterations, maxDepth));
+        }
+        finally
+        {
+            finished.set(true);
+            watchdog.cancel(false);
+            setWantsInterrupt(false);
+            lastStarved = !interrupted.get() && cpuMeter.wallNanos()
+                >= SearchCpuMeter.budgetNanos(maxWallSeconds) - SearchCpuMeter.DEADLINE_SLACK_NANOS;
+        }
+    }
+
     private Move selectMoveByAlphaBetaRootValues(final Move fallbackMove)
     {
         final int numMoves = currentRootMoves.size();
@@ -120,13 +183,10 @@ public class BetaStochasticMinimax extends AlphaBetaSearch implements SearchEffo
         if (numMoves == 1)
             return currentRootMoves.get(0);
 
-        final ArrayList<Move> moves = new ArrayList<>();
-        final ArrayList<Float> ratedValues = new ArrayList<>();
+        final float[] qualities = new float[numMoves];
 
         for (int i = 0; i < numMoves; ++i)
         {
-            final Move move = currentRootMoves.get(i);
-
             float score = rootValueEstimates.get(i);
 
             if (Float.isNaN(score) || Float.isInfinite(score))
@@ -134,63 +194,21 @@ public class BetaStochasticMinimax extends AlphaBetaSearch implements SearchEffo
             else
                 score = rescaleLudiiValue(score);
 
-            moves.add(move);
-            ratedValues.add(Float.valueOf(normalizeTo0To1(score)));
+            qualities[i] = normalizeTo0To1(score);
         }
 
-        if (this.minMaxNormalize && moves.size() > 1)
-        {
-            float min = Float.POSITIVE_INFINITY;
-            float max = Float.NEGATIVE_INFINITY;
+        if (this.minMaxNormalize)
+            BetaTargetSelection.minMaxNormalize(qualities);
 
-            for (int i = 0; i < ratedValues.size(); ++i)
-            {
-                final float score = ratedValues.get(i).floatValue();
+        final int selected = BetaTargetSelection.closestTo(
+            qualities,
+            BetaTargetSelection.sampleTargetQuality(alpha, beta)
+        );
 
-                if (score < min)
-                    min = score;
-
-                if (score > max)
-                    max = score;
-            }
-
-            if
-            (
-                min != max &&
-                min != Float.POSITIVE_INFINITY &&
-                max != Float.NEGATIVE_INFINITY
-            )
-            {
-                for (int i = 0; i < ratedValues.size(); ++i)
-                {
-                    final float score = ratedValues.get(i).floatValue();
-                    ratedValues.set(i, Float.valueOf((score - min) / (max - min)));
-                }
-            }
-        }
-
-        final float moveQuality = getRandomOnBeta(alpha, beta);
-
-        Move selectedMove = null;
-        float selectedQualityDifference = Float.POSITIVE_INFINITY;
-
-        for (int i = 0; i < moves.size(); ++i)
-        {
-            final Move move = moves.get(i);
-            final float score = ratedValues.get(i).floatValue();
-
-            final float qualityDifference = Math.abs(score - moveQuality);
-
-            if (qualityDifference < selectedQualityDifference)
-            {
-                selectedMove = move;
-                selectedQualityDifference = qualityDifference;
-            }
-        }
-
-        if (selectedMove == null)
+        if (selected < 0)
             return fallbackMove;
 
+        final Move selectedMove = currentRootMoves.get(selected);
         lastReturnedMove = selectedMove;
         return selectedMove;
     }
@@ -218,15 +236,6 @@ public class BetaStochasticMinimax extends AlphaBetaSearch implements SearchEffo
             normalised = 1.f;
 
         return normalised;
-    }
-
-    private float getRandomOnBeta(final float alpha, final float beta)
-    {
-        final BetaDistribution betaDist = new BetaDistribution(alpha, beta);
-        final double random = Math.random();
-        final double betaRandom = betaDist.inverseCumulativeProbability(random);
-
-        return (float) betaRandom;
     }
 
     public float getAlpha()
@@ -267,6 +276,24 @@ public class BetaStochasticMinimax extends AlphaBetaSearch implements SearchEffo
     public String searchEffortUnit()
     {
         return "alpha-beta depth/move";
+    }
+
+    @Override
+    public long lastSearchWallNanos()
+    {
+        return cpuMeter.wallNanos();
+    }
+
+    @Override
+    public long lastSearchCpuNanos()
+    {
+        return cpuMeter.cpuNanos();
+    }
+
+    @Override
+    public boolean lastSearchStarved()
+    {
+        return lastStarved;
     }
 
     public boolean getMinMaxNormalize()

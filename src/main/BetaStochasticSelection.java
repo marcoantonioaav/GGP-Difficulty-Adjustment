@@ -7,7 +7,6 @@ import other.move.Move;
 import other.state.State;
 import search.mcts.finalmoveselection.FinalMoveSelectionStrategy;
 import search.mcts.nodes.BaseNode;
-import org.apache.commons.math3.distribution.BetaDistribution;
 
 public class BetaStochasticSelection implements FinalMoveSelectionStrategy {
 	
@@ -50,53 +49,25 @@ public class BetaStochasticSelection implements FinalMoveSelectionStrategy {
     }
 
     private Move selectMoveByScore(HashMap<Move, Float> ratedMoves) {
+        // HashMap iteration order decides ties, as it always has.
         ArrayList<Move> moves = new ArrayList<>(ratedMoves.keySet());
-
-        float min = Float.POSITIVE_INFINITY;
-        float max = Float.NEGATIVE_INFINITY;
-
-        if(this.minMaxNormalize && moves.size() > 1) {
-            for(Move move : moves) {
-                float score = ratedMoves.get(move);
-                if(score < min) {
-                    min = score;
-                }
-                if(score > max) {
-                    max = score;
-                }
-            }
-            if(min != max && min != Float.POSITIVE_INFINITY && max != Float.NEGATIVE_INFINITY) {
-                for(Move move : moves) {
-                    float score = ratedMoves.get(move);
-                    ratedMoves.put(move, (score - min) / (max - min));
-                }
-            }
+        float[] qualities = new float[moves.size()];
+        for(int i = 0; i < qualities.length; ++i) {
+            qualities[i] = ratedMoves.get(moves.get(i));
         }
 
-        float moveQuality = getRandomOnBeta(alpha, beta);
-        Move selectedMove = null;
-        float selectedQualityDifference = Float.POSITIVE_INFINITY;
-        for(Move move : moves) {
-            float qualityDifference = Math.abs(ratedMoves.get(move) - moveQuality);
-            if(qualityDifference < selectedQualityDifference) {
-                selectedMove = move;
-                selectedQualityDifference = qualityDifference;
-            }
+        if(this.minMaxNormalize) {
+            BetaTargetSelection.minMaxNormalize(qualities);
         }
-        return selectedMove;
+
+        int selected = BetaTargetSelection.closestTo(qualities, BetaTargetSelection.sampleTargetQuality(alpha, beta));
+        return selected < 0 ? null : moves.get(selected);
     }
 
     private float normalizeTo0To1(float score) {
         return (score - MIN) / (MAX - MIN);
     }
     
-    private float getRandomOnBeta(float alpha, float beta) {
-    	BetaDistribution betaDist = new BetaDistribution(alpha, beta);
-    	double random = Math.random();
-    	double beta_random = betaDist.inverseCumulativeProbability(random);
-        return (float)(beta_random);
-    }
-
     @Override
     public void customise(String[] arg0) { 
 

@@ -2,14 +2,19 @@ package main;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Compact, serializable experiment state.
  *
  * <p>Only durable experiment data is stored here. Ludii Game, Context, Trial,
  * AI, search trees, transposition tables, etc. are intentionally excluded.</p>
+ *
+ * <p>Checkpoints are Java-serialized: renaming or retyping a field silently
+ * drops its value from existing checkpoints.</p>
  */
 public final class ExperimentProgress implements Serializable
 {
@@ -27,14 +32,37 @@ public final class ExperimentProgress implements Serializable
      * steps, negated when the max-steps cap ended the game. Null in
      * checkpoints written before this field existed.
      */
-    private java.util.ArrayList<Integer> gameLengths;
+    private ArrayList<Integer> gameLengths;
     /**
      * Mean search effort per searched move of every game, in play order
      * (MCTS iterations or alpha-beta depth). Null in older checkpoints.
      */
-    private java.util.ArrayList<Float> gameSearchEffort;
-    /** Number of recorded games drawn by an official draw rule missing from Ludii. */
+    private ArrayList<Float> gameSearchEffort;
+    /**
+     * Number of recorded games drawn by an official draw rule missing from Ludii
+     * (named after the earlier no-progress rule; kept for checkpoint compatibility).
+     */
     private long noProgressDraws;
+    /**
+     * Games played but not recorded because a search was starved of CPU (see
+     * {@link SearchEffortReporting#lastSearchStarved()}); added 2026-11-08,
+     * so 0 when loaded from older checkpoints.
+     */
+    private long starvedGames;
+    /**
+     * Games played but not recorded because their SMT siblings were busy (see
+     * {@link CoreLoadMonitor}); added 2026-11-08 (v7).
+     */
+    private long busySiblingGames;
+    /** Mean SMT-sibling load (percent) of every recorded game, in play order (v7). */
+    private ArrayList<Float> gameSiblingLoad;
+    /**
+     * Minimax games suspended by a graceful stop ({@link StopRequest}), resumed
+     * when the search next starts the same series; added 2026-11-14, null before.
+     */
+    private ArrayList<SuspendedGame> suspendedGames;
+    /** UCT games dropped by a graceful stop (replayed; their tree cannot be saved); added 2026-11-14. */
+    private long stoppedGames;
     private boolean searchComplete;
     private final ArrayList<BetaConfig> finalConfigurations = new ArrayList<BetaConfig>();
 
@@ -43,23 +71,6 @@ public final class ExperimentProgress implements Serializable
         if (experimentSignature == null || experimentSignature.trim().isEmpty())
             throw new IllegalArgumentException("experimentSignature cannot be blank");
         this.experimentSignature = experimentSignature;
-    }
-
-    /**
-     * Copy of every stored game outcome under a new signature, with the search
-     * marked incomplete, so the control flow can be replayed under new rules.
-     */
-    public static ExperimentProgress reuseOutcomes(final String newSignature, final ExperimentProgress source)
-    {
-        final ExperimentProgress copy = new ExperimentProgress(newSignature);
-        for (final java.util.Map.Entry<String, OutcomeSeries> entry : source.outcomesByKey.entrySet())
-        {
-            final OutcomeSeries series = copy.getOrCreate(entry.getKey());
-            for (int i = 0; i < entry.getValue().size(); ++i)
-                series.add(entry.getValue().get(i));
-        }
-        copy.completedGames = source.completedGames;
-        return copy;
     }
 
     public String experimentSignature()
@@ -101,9 +112,9 @@ public final class ExperimentProgress implements Serializable
     }
 
     /** Every outcome-series key, in no particular order. */
-    public java.util.Set<String> keys()
+    public Set<String> keys()
     {
-        return java.util.Collections.unmodifiableSet(outcomesByKey.keySet());
+        return Collections.unmodifiableSet(outcomesByKey.keySet());
     }
 
     public OutcomeSeries get(final String key)
@@ -111,42 +122,114 @@ public final class ExperimentProgress implements Serializable
         return outcomesByKey.get(key);
     }
 
-    /** Records one game, including its length and whether the step cap cut it short. */
+    /**
+     * Records one game, including its length, whether the step cap cut it short,
+     * whether an official draw rule ended it, and its SMT-sibling load.
+     */
     public void appendOutcome(
         final String key, final byte outcome, final int steps, final boolean cut,
-        final boolean noProgressDraw, final float meanEffort)
+        final boolean officialRuleDraw, final float meanEffort, final float siblingLoad)
     {
         appendOutcome(key, outcome);
-        if (noProgressDraw)
+        if (officialRuleDraw)
             noProgressDraws++;
         if (gameLengths == null)
-            gameLengths = new java.util.ArrayList<Integer>();
+            gameLengths = new ArrayList<Integer>();
         gameLengths.add(Integer.valueOf(cut ? -steps : steps));
         if (gameSearchEffort == null)
-            gameSearchEffort = new java.util.ArrayList<Float>();
+            gameSearchEffort = new ArrayList<Float>();
         gameSearchEffort.add(Float.valueOf(meanEffort));
+        if (gameSiblingLoad == null)
+            gameSiblingLoad = new ArrayList<Float>();
+        gameSiblingLoad.add(Float.valueOf(siblingLoad));
     }
 
     /** Recorded games drawn by an official draw rule missing from Ludii. */
-    public long noProgressDraws()
+    public long officialRuleDraws()
     {
         return noProgressDraws;
+    }
+
+    /** Games discarded (and replayed) because a search was starved of CPU. */
+    public long starvedGames()
+    {
+        return starvedGames;
+    }
+
+    public void countStarvedGame()
+    {
+        starvedGames++;
+    }
+
+    /** Games discarded (and replayed) because their SMT siblings were busy. */
+    public long busySiblingGames()
+    {
+        return busySiblingGames;
+    }
+
+    public void countBusySiblingGame()
+    {
+        busySiblingGames++;
+    }
+
+    /** Games dropped (and replayed) because a graceful stop interrupted them. */
+    public long stoppedGames()
+    {
+        return stoppedGames;
+    }
+
+    public void countStoppedGame()
+    {
+        stoppedGames++;
+    }
+
+    /** Suspended games waiting to be resumed, oldest first. */
+    public List<SuspendedGame> suspendedGames()
+    {
+        return suspendedGames == null
+            ? Collections.<SuspendedGame>emptyList()
+            : Collections.unmodifiableList(new ArrayList<SuspendedGame>(suspendedGames));
+    }
+
+    /** Saves a suspended game; {@code replaced} (the one it continued, or null) is removed. */
+    public void putSuspendedGame(final SuspendedGame game, final SuspendedGame replaced)
+    {
+        removeSuspendedGame(replaced);
+        if (suspendedGames == null)
+            suspendedGames = new ArrayList<SuspendedGame>();
+        suspendedGames.add(game);
+    }
+
+    /** Removes a suspended game (by identity) once it has been resumed and ended; null is ignored. */
+    public void removeSuspendedGame(final SuspendedGame game)
+    {
+        if (game == null || suspendedGames == null)
+            return;
+        suspendedGames.removeIf(saved -> saved == game);
+    }
+
+    /** Mean SMT-sibling load (percent) of every recorded game, in play order; empty before v7. */
+    public List<Float> gameSiblingLoad()
+    {
+        return gameSiblingLoad == null
+            ? Collections.<Float>emptyList()
+            : Collections.unmodifiableList(gameSiblingLoad);
     }
 
     /** Mean search effort per searched move of every recorded game, in play order. */
     public List<Float> gameSearchEffort()
     {
         return gameSearchEffort == null
-            ? java.util.Collections.<Float>emptyList()
-            : java.util.Collections.unmodifiableList(gameSearchEffort);
+            ? Collections.<Float>emptyList()
+            : Collections.unmodifiableList(gameSearchEffort);
     }
 
     /** Game lengths in play order; negative = cut at the step cap. Empty if never recorded. */
     public List<Integer> gameLengths()
     {
         return gameLengths == null
-            ? java.util.Collections.<Integer>emptyList()
-            : java.util.Collections.unmodifiableList(gameLengths);
+            ? Collections.<Integer>emptyList()
+            : Collections.unmodifiableList(gameLengths);
     }
 
     public void appendOutcome(final String key, final byte outcome)

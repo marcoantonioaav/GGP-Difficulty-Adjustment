@@ -1,13 +1,23 @@
 package main;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -23,8 +33,14 @@ import java.util.concurrent.atomic.AtomicInteger;
  * roughly the number of busy CPU threads. When fewer searches than workers are
  * left, each remaining search plays several of its games in parallel.</p>
  *
- * <p>Usage: {@code java main.ExperimentMatrix [--workers N] [--status] [--report]}.
- * By default half of the logical processors are used.</p>
+ * <p>Usage: {@code java main.ExperimentMatrix [--workers N] [--cpu-mask-file F]
+ * [--defer-file F] [--only AGENT:Game.lud ...] [--cpu-load-file F] [--status] [--report]}. By
+ * default half of the logical processors are used. With
+ * {@code --cpu-mask-file}, the number of game slots follows the CPU mask
+ * stored in that file while the matrix runs (see {@link #followCpuMask}).
+ * With {@code --only}, only the listed searches run (deferred or not), e.g. a
+ * search that needs its own JVM with a larger heap; each search's checkpoint
+ * folder is locked, so two JVMs never run the same search.</p>
  */
 public final class ExperimentMatrix
 {
@@ -96,6 +112,12 @@ public final class ExperimentMatrix
             this.settings = settings;
         }
 
+        /** "AGENT:Game.lud", as listed in the deferred-searches file. */
+        String key()
+        {
+            return agentKind + ":" + gameName;
+        }
+
         @Override
         public String toString()
         {
@@ -107,11 +129,80 @@ public final class ExperimentMatrix
 
     private ExperimentMatrix() {}
 
+    /** Exit code when only deferred searches are left (not finished). */
+    static final int DEFERRED_ONLY_EXIT = 3;
+
+    /**
+     * Exit code after a graceful stop ({@link StopRequest}, --stop-file): every
+     * search ended at a move boundary with its state checkpointed (Minimax games
+     * in progress saved, UCT games in progress dropped and replayed later).
+     */
+    static final int STOPPED_EXIT = 4;
+
+    /**
+     * Searches listed in {@code file} ("AGENT:Game.lud" per line, '#' starts
+     * a comment) are not started: e.g. one that needs more memory than the
+     * shared JVM has. Deferring changes when a search runs, not how.
+     */
+    static Set<String> deferredSearches(final Path file) throws IOException
+    {
+        final Set<String> deferred = new LinkedHashSet<String>();
+        if (file == null || !Files.exists(file))
+            return deferred;
+        for (final String line : Files.readAllLines(file, StandardCharsets.UTF_8))
+        {
+            final String entry = line.replace("﻿", "").replaceFirst("#.*", "").trim();
+            if (!entry.isEmpty())
+                deferred.add(entry);
+        }
+        return deferred;
+    }
+
+    /** How often the CPU mask file is re-read. */
+    private static final long CPU_MASK_POLL_SECONDS = 30L;
+
+    /**
+     * Keeps one game slot per CPU of the mask in {@code file} (one hex mask,
+     * e.g. 0x540), re-read every {@link #CPU_MASK_POLL_SECONDS}: the machine's
+     * coordinator changes the JVM's CPU affinity live and writes the new mask
+     * there. A missing or unreadable file leaves the slots as they are.
+     */
+    private static void followCpuMask(final Path file, final GameSlots slots)
+    {
+        final ScheduledExecutorService poller = Executors.newSingleThreadScheduledExecutor(runnable ->
+        {
+            final Thread thread = new Thread(runnable, "cpu-mask-poller");
+            thread.setDaemon(true);
+            return thread;
+        });
+        poller.scheduleWithFixedDelay(() ->
+        {
+            final int cpus = cpusInMask(file);
+            if (cpus > 0 && cpus != slots.totalSlots())
+            {
+                System.out.println(LocalDateTime.now().withNano(0) + " CPU mask in " + file + " has " + cpus
+                    + " CPUs: game slots " + slots.totalSlots() + " -> " + cpus + ".");
+                slots.resize(cpus);
+            }
+        }, 0L, CPU_MASK_POLL_SECONDS, TimeUnit.SECONDS);
+    }
+
+    /** Number of CPUs in the hex mask stored in {@code file}, or 0 if it cannot be read. */
+    static int cpusInMask(final Path file)
+    {
+        return Long.bitCount(CoreLoadMonitor.readMask(file));
+    }
+
     public static void main(final String[] args) throws Exception
     {
         int workers = Math.max(1, Runtime.getRuntime().availableProcessors() / 2);
         boolean statusOnly = false;
         boolean report = false;
+        Path cpuMaskFile = null;
+        Path cpuLoadFile = Paths.get("build", "logs", "cpu-load.csv");
+        Path deferFile = null;
+        Path stopFile = null;
+        final Set<String> only = new LinkedHashSet<String>();
 
         for (int i = 0; i < args.length; ++i)
         {
@@ -121,6 +212,16 @@ public final class ExperimentMatrix
                 statusOnly = true;
             else if ("--report".equals(args[i]))
                 report = true;
+            else if ("--cpu-mask-file".equals(args[i]) && i + 1 < args.length)
+                cpuMaskFile = Paths.get(args[++i]);
+            else if ("--defer-file".equals(args[i]) && i + 1 < args.length)
+                deferFile = Paths.get(args[++i]);
+            else if ("--only".equals(args[i]) && i + 1 < args.length)
+                only.add(args[++i]);
+            else if ("--cpu-load-file".equals(args[i]) && i + 1 < args.length)
+                cpuLoadFile = Paths.get(args[++i]);
+            else if ("--stop-file".equals(args[i]) && i + 1 < args.length)
+                stopFile = Paths.get(args[++i]);
             else
                 throw new IllegalArgumentException("Unknown argument: " + args[i]);
         }
@@ -128,33 +229,57 @@ public final class ExperimentMatrix
             throw new IllegalArgumentException("--workers must be >= 1");
 
         final List<Job> jobs = buildJobs();
+        final Set<String> deferred = deferredSearches(deferFile);
+        for (final String key : only)
+            if (jobs.stream().noneMatch(job -> job.key().equals(key)))
+                throw new IllegalArgumentException("--only " + key + ": no such search (expected AGENT:Game.lud)");
 
         if (statusOnly || report)
         {
-            printStatus(jobs);
+            printStatus(jobs, deferred);
             if (report)
                 printReport(jobs);
             return;
         }
 
         final List<Job> pending = new ArrayList<Job>();
+        int deferredUnfinished = 0;
         for (final Job job : jobs)
         {
             final ExperimentProgress progress =
                 ResumableDifficultySearch.peekProgress(job.agentKind, job.gameName, job.settings);
-            if (progress == null || !progress.searchComplete())
+            if (progress != null && progress.searchComplete())
+                continue;
+            if (!only.isEmpty() && !only.contains(job.key()))
+                continue;
+            if (only.isEmpty() && deferred.contains(job.key()))
+                deferredUnfinished++;
+            else
                 pending.add(job);
         }
 
         System.out.println("Experiment matrix: " + jobs.size() + " searches, "
-            + pending.size() + " not finished, " + workers + " workers, "
-            + Runtime.getRuntime().availableProcessors() + " logical CPUs, max heap "
+            + (pending.size() + deferredUnfinished) + " not finished (" + deferredUnfinished + " deferred), "
+            + workers + " workers, " + Runtime.getRuntime().availableProcessors() + " logical CPUs, max heap "
             + (Runtime.getRuntime().maxMemory() / (1024 * 1024)) + " MB.");
-        printStatus(jobs);
+        printStatus(jobs, deferred);
 
         // One (mostly idle) coordinator thread per search; the games themselves
         // are limited by the shared slots.
         final GameSlots slots = new GameSlots(workers);
+        if (stopFile != null)
+            StopRequest.watch(stopFile);
+        if (cpuMaskFile != null)
+            followCpuMask(cpuMaskFile, slots);
+        // Games whose SMT siblings were busy are replayed (see CoreLoadMonitor).
+        final CoreLoadMonitor coreLoad = new CoreLoadMonitor(cpuLoadFile, cpuMaskFile);
+        // One audit row per game played, recorded or not (shared by the searches of this JVM).
+        // Each instance (run-matrix.ps1 -Name, passed as -Dmatrix.instance) writes its own file, so two
+        // JVMs never append to the same one; the main matrix keeps the plain name.
+        final String instance = System.getProperty("matrix.instance", "matrix");
+        final Path auditFile = ResumableDifficultySearch.defaultAuditLog(ResumableDifficultySearch.Settings.defaults());
+        final GameAuditLog auditLog = new GameAuditLog(instance.equals("matrix") ? auditFile : auditFile.resolveSibling(
+            auditFile.getFileName().toString().replace(".csv", "-" + instance + ".csv")));
         final ExecutorService pool =
             Executors.newFixedThreadPool(Math.max(1, pending.size()), namedThreads());
         final List<Future<?>> futures = new ArrayList<Future<?>>();
@@ -162,7 +287,7 @@ public final class ExperimentMatrix
         {
             futures.add(pool.submit(() ->
             {
-                ResumableDifficultySearch.runOne(job.agentKind, job.gameName, job.settings, slots);
+                ResumableDifficultySearch.runOne(job.agentKind, job.gameName, job.settings, slots, coreLoad, auditLog);
                 return null;
             }));
         }
@@ -176,9 +301,14 @@ public final class ExperimentMatrix
                 futures.get(i).get();
                 System.out.println("Finished: " + pending.get(i));
             }
-            catch (final java.util.concurrent.ExecutionException e)
+            catch (final ExecutionException e)
             {
                 final Throwable cause = e.getCause();
+                if (cause instanceof ResumableDifficultySearch.SearchStoppedException)
+                {
+                    System.out.println("Stopped (state saved): " + pending.get(i));
+                    continue;
+                }
                 // An OutOfMemoryError leaves the JVM in an unknown state; let the
                 // launcher restart it and resume from the checkpoints.
                 if (cause instanceof OutOfMemoryError)
@@ -191,7 +321,7 @@ public final class ExperimentMatrix
         pool.awaitTermination(1, TimeUnit.MINUTES);
 
         System.out.println();
-        printStatus(jobs);
+        printStatus(jobs, deferred);
         if (!failures.isEmpty())
         {
             System.err.println(failures.size() + " search(es) failed:");
@@ -199,24 +329,38 @@ public final class ExperimentMatrix
                 System.err.println("  " + failure);
             System.exit(1);
         }
+        if (StopRequest.requested())
+        {
+            System.out.println("Stopped on request: every search saved its state.");
+            System.exit(STOPPED_EXIT);
+        }
+        if (deferredUnfinished > 0)
+        {
+            System.out.println("All searches finished except " + deferredUnfinished + " deferred one(s).");
+            System.exit(DEFERRED_ONLY_EXIT);
+        }
         System.out.println("All searches finished.");
     }
 
     private static List<Job> buildJobs()
     {
-        final ResumableDifficultySearch.Settings base = ResumableDifficultySearch.Settings.defaults();
-
         // Interleave UCT and Minimax so both halves of the matrix make progress together.
         final List<Job> jobs = new ArrayList<Job>();
-        for (final Map.Entry<String, GameRules> game : GAMES.entrySet())
+        for (final String game : GAMES.keySet())
             for (final ResumableDifficultySearch.AgentKind kind : ResumableDifficultySearch.AgentKind.values())
-                jobs.add(new Job(kind, game.getKey(), base
-                    .withMaxSteps(game.getValue().maxSteps(kind))
-                    .withOfficialDrawRules(true)));
+                jobs.add(new Job(kind, game, settingsFor(kind, game)));
         return jobs;
     }
 
-    private static void printStatus(final List<Job> jobs) throws java.io.IOException
+    /** The matrix's settings for one search: its game's step cap and the official draw rules. */
+    static ResumableDifficultySearch.Settings settingsFor(final ResumableDifficultySearch.AgentKind kind, final String game)
+    {
+        return ResumableDifficultySearch.Settings.defaults()
+            .withMaxSteps(GAMES.get(game).maxSteps(kind))
+            .withOfficialDrawRules(true);
+    }
+
+    private static void printStatus(final List<Job> jobs, final Set<String> deferred) throws IOException
     {
         System.out.println(String.format(Locale.ROOT, "%-9s %-28s %6s %9s %10s  %s",
             "Agent", "Game", "Steps", "DrawRules", "Games", "State"));
@@ -228,11 +372,7 @@ public final class ExperimentMatrix
             final long games;
             if (progress == null)
             {
-                final ExperimentProgress legacy =
-                    ResumableDifficultySearch.legacyProgress(job.agentKind, job.gameName, job.settings);
-                state = legacy == null
-                    ? "not started"
-                    : "not started (will reuse " + legacy.completedGames() + " v4 games)";
+                state = "not started";
                 games = 0;
             }
             else
@@ -243,10 +383,11 @@ public final class ExperimentMatrix
                 else
                     state = progress.searchComplete() ? "DONE " + progress.finalConfigurations() : "in progress";
             }
+            final String shown = deferred.contains(job.key()) && !state.startsWith("DONE") ? state + " (deferred)" : state;
             System.out.println(String.format(Locale.ROOT, "%-9s %-28s %6d %9s %10d  %s",
                 job.agentKind, job.gameName, job.settings.maxSteps,
                 OfficialDrawRules.forGame(job.gameName) != null ? "official" : "-",
-                games, state));
+                games, shown));
         }
     }
 
@@ -255,7 +396,7 @@ public final class ExperimentMatrix
      * self-play baselines and cross-play, plus the draw rate. A very high draw
      * rate usually means games hit the max-steps cap.
      */
-    private static void printReport(final List<Job> jobs) throws java.io.IOException
+    private static void printReport(final List<Job> jobs) throws IOException
     {
         System.out.println();
         System.out.println(String.format(Locale.ROOT, "%-9s %-28s %6s | %-24s | %-24s | %9s | %s",
@@ -291,7 +432,7 @@ public final class ExperimentMatrix
                 ? "no lengths recorded"
                 : String.format(Locale.ROOT, "%5.1f%% of %d | %5.1f%% | %d/%d/%d",
                     100.0 * cut / lengths.size(), lengths.size(),
-                    100.0 * progress.noProgressDraws() / lengths.size(),
+                    100.0 * progress.officialRuleDraws() / lengths.size(),
                     lengths.get(lengths.size() / 2),
                     lengths.get(Math.min(lengths.size() - 1, (int) Math.ceil(0.95 * lengths.size()) - 1)),
                     lengths.get(lengths.size() - 1));
@@ -318,9 +459,6 @@ public final class ExperimentMatrix
     private static ThreadFactory namedThreads()
     {
         final AtomicInteger counter = new AtomicInteger();
-        return runnable ->
-        {
-            return new Thread(runnable, "search-" + counter.incrementAndGet());
-        };
+        return runnable -> new Thread(runnable, "search-" + counter.incrementAndGet());
     }
 }

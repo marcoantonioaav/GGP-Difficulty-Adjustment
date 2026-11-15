@@ -10,9 +10,13 @@ import java.nio.file.StandardOpenOption;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.nio.file.Paths;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -25,10 +29,7 @@ import java.util.Set;
 
 import game.Game;
 import other.AI;
-import other.GameLoader;
 import other.context.Context;
-import other.model.Model;
-import other.trial.Trial;
 
 /**
  * Shared, resumable difficulty search for Beta-stochastic UCT and Minimax.
@@ -43,17 +44,44 @@ import other.trial.Trial;
  */
 public final class ResumableDifficultySearch implements AutoCloseable
 {
-    /** Checkpoints written under the v4 rules; read-only, used to seed v5 checkpoints. */
-    public static final Path LEGACY_V4_ROOT = Paths.get("difficulty-checkpoints");
-
-    /** Ludii's game compiler is not documented as thread-safe; load games one at a time. */
-    private static final Object GAME_LOADER_LOCK = new Object();
     private static final DateTimeFormatter LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     public enum AgentKind
     {
         UCT,
-        MINIMAX
+        MINIMAX;
+
+        /** A fresh agent of this kind with the given Beta(alpha, beta) move selection. */
+        public AI createAgent(final BetaConfig config, final boolean minMaxNormalize)
+        {
+            return this == UCT
+                ? new BetaStochasticUCT(config.alpha(), config.beta(), minMaxNormalize)
+                : new BetaStochasticMinimax(config.alpha(), config.beta(), minMaxNormalize);
+        }
+
+        /**
+         * True if a game suspended by a graceful stop can be continued later as
+         * if it had never stopped: the agent keeps no search state from one move
+         * to the next. Ludii's AlphaBetaSearch allocates and frees its
+         * transposition table inside every selectAction; Ludii's MCTS reuses its
+         * tree (treeReuse is on by default), which cannot be saved, so stopped UCT
+         * games are replayed instead (user decision 2026-11-14).
+         */
+        public boolean resumable()
+        {
+            return this == MINIMAX;
+        }
+    }
+
+    /** A graceful stop ({@link StopRequest}) ended the search; its state is checkpointed. */
+    public static final class SearchStoppedException extends RuntimeException
+    {
+        private static final long serialVersionUID = 1L;
+
+        SearchStoppedException()
+        {
+            super("stopped on request");
+        }
     }
 
     public static final class Settings
@@ -163,7 +191,7 @@ public final class ResumableDifficultySearch implements AutoCloseable
                 1000.0f,
                 5,
                 false,
-                Paths.get("difficulty-checkpoints-v5")
+                Paths.get("difficulty-checkpoints-v7")
             );
         }
     }
@@ -172,6 +200,8 @@ public final class ResumableDifficultySearch implements AutoCloseable
     private final String gameName;
     private final Settings settings;
     private final GameSlots slots;
+    private final CoreLoadMonitor coreLoad;
+    private final GameAuditLog auditLog;
     /** Idle Game instances; each concurrently running game uses its own. */
     private final ConcurrentLinkedQueue<Game> idleGames = new ConcurrentLinkedQueue<Game>();
     private final RedundantCheckpointStore<ExperimentProgress> checkpointStore;
@@ -181,6 +211,10 @@ public final class ResumableDifficultySearch implements AutoCloseable
     private final FileLock lock;
     private final PrintWriter logFile;
 
+    /** Suspended games being continued right now (by identity; see {@link #claimSuspendedGame}). */
+    private final Set<SuspendedGame> claimedGames =
+        Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<SuspendedGame, Boolean>()));
+
     private final Set<BetaConfig> noStatisticallyDifferentBigger = new LinkedHashSet<BetaConfig>();
     private final Set<BetaConfig> noStatisticallyDifferentSmaller = new LinkedHashSet<BetaConfig>();
 
@@ -188,12 +222,16 @@ public final class ResumableDifficultySearch implements AutoCloseable
         final AgentKind agentKind,
         final String gameName,
         final Settings settings,
-        final GameSlots slots) throws IOException
+        final GameSlots slots,
+        final CoreLoadMonitor coreLoad,
+        final GameAuditLog auditLog) throws IOException
     {
         this.agentKind = agentKind;
         this.gameName = gameName;
         this.settings = settings;
         this.slots = slots;
+        this.coreLoad = coreLoad;
+        this.auditLog = auditLog;
         this.logPrefix = "[" + agentKind + " | " + gameName + "] ";
 
         final Path checkpointDir = checkpointDir(agentKind, gameName, settings);
@@ -232,7 +270,7 @@ public final class ResumableDifficultySearch implements AutoCloseable
             StandardOpenOption.APPEND
         ), true);
 
-        idleGames.add(loadGame(gameName));
+        idleGames.add(MatchPlayer.loadGame(gameName));
 
         this.checkpointStore = new RedundantCheckpointStore<ExperimentProgress>(
             checkpointDir,
@@ -257,18 +295,9 @@ public final class ResumableDifficultySearch implements AutoCloseable
             this.progress = candidate;
             log(
                 "Loaded checkpoint for " + agentKind + " / " + gameName
-                + " with " + progress.completedGames() + " completed games."
-            );
-        }
-        else if (legacyProgress(agentKind, gameName, settings) != null)
-        {
-            final ExperimentProgress legacy = legacyProgress(agentKind, gameName, settings);
-            this.progress = ExperimentProgress.reuseOutcomes(expectedSignature, legacy);
-            checkpointStore.save(progress);
-            log(
-                "Created checkpoint from the v4 checkpoint for " + agentKind + " / " + gameName
-                + ": reusing " + progress.completedGames() + " stored games; replaying the search "
-                + "under the v5 rules (the v4 files are left untouched)."
+                + " with " + progress.completedGames() + " completed games"
+                + (progress.suspendedGames().isEmpty() ? "." : " and " + progress.suspendedGames().size()
+                    + " suspended game(s) to resume.")
             );
         }
         else
@@ -298,9 +327,8 @@ public final class ResumableDifficultySearch implements AutoCloseable
     }
 
     /**
-     * Runs (or resumes) one agent/game search. Safe to call from several
-     * threads; all searches sharing {@code slots} together never play more
-     * than {@code slots.totalSlots()} games at once.
+     * {@link #runOne(AgentKind, String, Settings, GameSlots, CoreLoadMonitor, GameAuditLog)}
+     * with the matrix's load log, CPU mask and game audit log.
      */
     public static void runOne(
         final AgentKind agentKind,
@@ -308,9 +336,35 @@ public final class ResumableDifficultySearch implements AutoCloseable
         final Settings settings,
         final GameSlots slots) throws IOException
     {
+        runOne(agentKind, gameName, settings, slots,
+            new CoreLoadMonitor(Paths.get("build", "logs", "cpu-load.csv"), Paths.get("build", "logs", "matrix.affinity")),
+            new GameAuditLog(defaultAuditLog(settings)));
+    }
+
+    /** build/logs/games-&lt;checkpoint folder&gt;.csv, e.g. games-difficulty-checkpoints-v7.csv. */
+    public static Path defaultAuditLog(final Settings settings)
+    {
+        return Paths.get("build", "logs", "games-" + settings.checkpointRoot.getFileName() + ".csv");
+    }
+
+    /**
+     * Runs (or resumes) one agent/game search. Safe to call from several
+     * threads; all searches sharing {@code slots} together never play more
+     * than {@code slots.totalSlots()} games at once. A game is only recorded if
+     * {@code coreLoad} shows its SMT siblings were quiet (unknown load: replayed);
+     * every game, recorded or not, gets a row in {@code auditLog}.
+     */
+    public static void runOne(
+        final AgentKind agentKind,
+        final String gameName,
+        final Settings settings,
+        final GameSlots slots,
+        final CoreLoadMonitor coreLoad,
+        final GameAuditLog auditLog) throws IOException
+    {
         slots.register();
         try (ResumableDifficultySearch search =
-            new ResumableDifficultySearch(agentKind, gameName, settings, slots))
+            new ResumableDifficultySearch(agentKind, gameName, settings, slots, coreLoad, auditLog))
         {
             search.log("============================================================");
             search.log("Agent: " + agentKind + " | Game: " + gameName + " | maxSteps: " + settings.maxSteps);
@@ -354,15 +408,8 @@ public final class ResumableDifficultySearch implements AutoCloseable
         return settings.officialDrawRules ? OfficialDrawRules.forGame(gameName) : null;
     }
 
-    private static Game loadGame(final String gameName)
-    {
-        synchronized (GAME_LOADER_LOCK)
-        {
-            return GameLoader.loadGameFromName(gameName);
-        }
-    }
-
-    private static Path checkpointDir(
+    /** The checkpoint folder of a search (package-private for {@link AuditRebuild}). */
+    static Path checkpointDir(
         final AgentKind agentKind,
         final String gameName,
         final Settings settings)
@@ -371,39 +418,6 @@ public final class ResumableDifficultySearch implements AutoCloseable
             .resolve(agentKind.name().toLowerCase(Locale.ROOT))
             .resolve(sanitizeForPath(gameName) + "-steps" + settings.maxSteps
                 + (drawRules(gameName, settings) != null ? "-official-draws" : ""));
-    }
-
-    /**
-     * The v4 checkpoint for exactly these settings (same max steps, thinking
-     * time, ...), or null. Its outcomes are valid under v5; only the decisions
-     * made from them change.
-     */
-    public static ExperimentProgress legacyProgress(
-        final AgentKind agentKind,
-        final String gameName,
-        final Settings settings) throws IOException
-    {
-        // v4 Minimax games used Ludii's squeezed root values (see
-        // BetaStochasticMinimax.rescaleLudiiValue); the agent has changed, so
-        // they cannot be reused.
-        if (agentKind == AgentKind.MINIMAX)
-            return null;
-        // v4 games were played without the official draw rules.
-        if (drawRules(gameName, settings) != null)
-            return null;
-
-        final Path dir = LEGACY_V4_ROOT
-            .resolve(agentKind.name().toLowerCase(Locale.ROOT))
-            .resolve(sanitizeForPath(gameName));
-        if (!Files.isDirectory(dir))
-            return null;
-        final ExperimentProgress legacy =
-            new RedundantCheckpointStore<ExperimentProgress>(dir, "progress").load().orElse(null);
-        if (legacy == null
-            || !experimentSignature("v4-agent-aware", agentKind, gameName, settings)
-                .equals(legacy.experimentSignature()))
-            return null;
-        return legacy;
     }
 
     @Override
@@ -854,9 +868,9 @@ public final class ResumableDifficultySearch implements AutoCloseable
         int inFlight;
         int consumed;
         /** Tickets of started games, in start order. */
-        final java.util.ArrayDeque<Integer> startOrder = new java.util.ArrayDeque<Integer>();
+        final ArrayDeque<Integer> startOrder = new ArrayDeque<Integer>();
         /** Finished games waiting for an earlier-started game of this series. */
-        final Map<Integer, GameResult> finishedEarly = new HashMap<Integer, GameResult>();
+        final Map<Integer, MatchPlayer.Result> finishedEarly = new HashMap<Integer, MatchPlayer.Result>();
 
         Demand(final String key, final int target, final BetaConfig starter, final BetaConfig follower)
         {
@@ -884,10 +898,12 @@ public final class ResumableDifficultySearch implements AutoCloseable
      */
     private final class GameBatch
     {
-        private final ExecutorCompletionService<GameResult> completion =
-            new ExecutorCompletionService<GameResult>(slots.gameThreads());
-        private final Map<Future<GameResult>, Demand> running = new HashMap<Future<GameResult>, Demand>();
-        private final Map<Future<GameResult>, Integer> tickets = new HashMap<Future<GameResult>, Integer>();
+        private final ExecutorCompletionService<MatchPlayer.Result> completion =
+            new ExecutorCompletionService<MatchPlayer.Result>(slots.gameThreads());
+        private final Map<Future<MatchPlayer.Result>, Demand> running = new HashMap<Future<MatchPlayer.Result>, Demand>();
+        private final Map<Future<MatchPlayer.Result>, Integer> tickets = new HashMap<Future<MatchPlayer.Result>, Integer>();
+        /** The suspended game each started game continues (by ticket), if any. */
+        private final Map<Integer, SuspendedGame> continuedByTicket = new HashMap<Integer, SuspendedGame>();
         private int nextTicket;
 
         /** Plays until every demand has reached its target. */
@@ -903,6 +919,10 @@ public final class ResumableDifficultySearch implements AutoCloseable
                         anyMissing |= demand.missing() > 0;
                     if (!anyMissing && running.isEmpty())
                         return;
+                    // Graceful stop: running games end at their next move boundary and are
+                    // saved or dropped by record(); then the search ends.
+                    if (StopRequest.requested() && running.isEmpty())
+                        throw new SearchStoppedException();
                     fillAndWaitForOne(array);
                 }
             }
@@ -921,7 +941,7 @@ public final class ResumableDifficultySearch implements AutoCloseable
         {
             for (final Demand demand : demands)
             {
-                while (demand.missing() > 0 && running.size() < slots.fairShare())
+                while (!StopRequest.requested() && demand.missing() > 0 && running.size() < slots.fairShare())
                 {
                     if (running.isEmpty())
                         acquireSlot();
@@ -940,11 +960,19 @@ public final class ResumableDifficultySearch implements AutoCloseable
                 recordNext();
         }
 
+        /** Waits for a game slot; a graceful stop ends the wait (and the search). */
         private void acquireSlot() throws IOException
         {
             try
             {
-                slots.acquire();
+                while (!slots.tryAcquire(1L, TimeUnit.SECONDS))
+                    if (StopRequest.requested())
+                        throw new SearchStoppedException();
+                if (StopRequest.requested())
+                {
+                    slots.release();
+                    throw new SearchStoppedException();
+                }
             }
             catch (final InterruptedException e)
             {
@@ -958,11 +986,15 @@ public final class ResumableDifficultySearch implements AutoCloseable
             final Integer ticket = Integer.valueOf(nextTicket++);
             demand.startOrder.addLast(ticket);
             demand.inFlight++;
-            final Future<GameResult> future = completion.submit(() ->
+            // A game of this series suspended by a graceful stop is continued first.
+            final SuspendedGame continued = claimSuspendedGame(demand);
+            if (continued != null)
+                continuedByTicket.put(ticket, continued);
+            final Future<MatchPlayer.Result> future = completion.submit(() ->
             {
                 try
                 {
-                    return playGame(demand.starter, demand.follower);
+                    return playGame(demand.starter, demand.follower, continued);
                 }
                 finally
                 {
@@ -975,7 +1007,7 @@ public final class ResumableDifficultySearch implements AutoCloseable
 
         private void recordNext() throws IOException
         {
-            final Future<GameResult> future;
+            final Future<MatchPlayer.Result> future;
             try
             {
                 future = completion.take();
@@ -986,9 +1018,10 @@ public final class ResumableDifficultySearch implements AutoCloseable
                 while (!demand.startOrder.isEmpty()
                     && demand.finishedEarly.containsKey(demand.startOrder.peekFirst()))
                 {
-                    final GameResult next = demand.finishedEarly.remove(demand.startOrder.pollFirst());
+                    final Integer first = demand.startOrder.pollFirst();
+                    final MatchPlayer.Result next = demand.finishedEarly.remove(first);
                     demand.inFlight--;
-                    record(demand, next);
+                    record(demand, next, continuedByTicket.remove(first));
                 }
             }
             catch (final InterruptedException e)
@@ -1007,15 +1040,93 @@ public final class ResumableDifficultySearch implements AutoCloseable
             }
         }
 
-        private void record(final Demand demand, final GameResult result) throws IOException
+        /**
+         * Records, discards or (graceful stop) saves a game.
+         *
+         * @param continued the suspended game it continued, or null; removed from
+         *     the checkpoint now, as the game it became is accounted for here
+         */
+        private void record(final Demand demand, final MatchPlayer.Result result, final SuspendedGame continued)
+            throws IOException
         {
+            claimedGames.remove(continued);
+            // Sibling load over the time actually played (all stretches of a resumed game).
+            final CoreLoadMonitor.LoadParts segmentLoad = coreLoad.siblingLoad(result.segmentStartMillis, result.endMillis);
+            final CoreLoadMonitor.LoadParts load =
+                result.resumed() && continued != null ? continued.load.plus(segmentLoad) : segmentLoad;
+            final double siblingLoad = load.mean();
+            progress.removeSuspendedGame(continued);
+
+            if (result.end == MatchPlayer.End.SUSPENDED)
+            {
+                if (agentKind.resumable() && result.partial != null)
+                {
+                    progress.putSuspendedGame(new SuspendedGame(
+                        demand.key, demand.starter, demand.follower, result.partial, load, CODE_DIGEST), null);
+                    checkpointStore.save(progress);
+                    audit(demand, GameAuditLog.Status.SUSPENDED, result, siblingLoad);
+                    log("Suspended game saved by the graceful stop; resumes at ply " + (result.steps + 1)
+                        + " | starter=" + describeAgent(demand.starter)
+                        + " | follower=" + describeAgent(demand.follower)
+                        + " | stretches played=" + result.segments);
+                }
+                else
+                {
+                    // UCT: the tree reused from move to move cannot be saved, so the game is
+                    // replayed from scratch (the demand is missing a game again).
+                    progress.countStoppedGame();
+                    checkpointStore.save(progress);
+                    audit(demand, GameAuditLog.Status.DISCARDED_STOPPED, result, siblingLoad);
+                    log("Dropped game stopped at ply " + result.steps + " by the graceful stop (replayed"
+                        + (result.partial == null && agentKind.resumable() ? "; a move could not be identified" : "")
+                        + ") | starter=" + describeAgent(demand.starter)
+                        + " | follower=" + describeAgent(demand.follower));
+                }
+                return;
+            }
+
+            if (result.timing.starvedMoves() > 0)
+            {
+                // A search hit its wall-time cap before getting its CPU budget: the
+                // agents played weaker than intended. Not recorded; the demand is
+                // missing a game again, so it is replayed.
+                progress.countStarvedGame();
+                checkpointStore.save(progress);
+                audit(demand, GameAuditLog.Status.DISCARDED_STARVED, result, siblingLoad);
+                log("Discarded starved game (replayed): " + result.timing.starvedMoves() + " of "
+                    + result.timing.moves() + " searched moves hit the wall-time cap"
+                    + " | starter=" + describeAgent(demand.starter)
+                    + " | follower=" + describeAgent(demand.follower)
+                    + " | steps=" + result.steps);
+                return;
+            }
+
+            if (!CoreLoadMonitor.quietEnough(siblingLoad))
+            {
+                // A busy SMT sibling slows the search per CPU-second, which the CPU
+                // budget cannot see. Not recorded; the demand is missing a game
+                // again, so it is replayed.
+                progress.countBusySiblingGame();
+                checkpointStore.save(progress);
+                audit(demand, GameAuditLog.Status.DISCARDED_BUSY_SIBLINGS, result, siblingLoad);
+                log("Discarded game with busy SMT siblings (replayed): mean sibling load "
+                    + (Double.isNaN(siblingLoad) ? "unknown (no load samples or CPU mask)"
+                        : String.format(Locale.ROOT, "%.1f%%", siblingLoad))
+                    + " > " + CoreLoadMonitor.MAX_MEAN_SIBLING_LOAD + "%"
+                    + " | starter=" + describeAgent(demand.starter)
+                    + " | follower=" + describeAgent(demand.follower)
+                    + " | steps=" + result.steps);
+                return;
+            }
+
             progress.appendOutcome(
-                demand.key, result.outcome, result.steps, result.end == GameEnd.STEP_CAP,
-                result.end == GameEnd.RULE_DRAW, result.meanEffort);
+                demand.key, result.outcome, result.steps, result.end == MatchPlayer.End.STEP_CAP,
+                result.end == MatchPlayer.End.RULE_DRAW, result.meanEffort, (float) siblingLoad);
 
             // Save immediately after every completed game. At most the games
             // currently running can be lost in a hard power failure.
             checkpointStore.save(progress);
+            audit(demand, GameAuditLog.Status.RECORDED, result, siblingLoad);
 
             log(
                 "Checkpointed game #" + progress.completedGames()
@@ -1023,62 +1134,79 @@ public final class ResumableDifficultySearch implements AutoCloseable
                 + " | follower=" + describeAgent(demand.follower)
                 + " | starter-outcome=" + outcomeLabel(result.outcome)
                 + " | steps=" + result.steps
-                + (result.end == GameEnd.STEP_CAP ? " (CUT at max steps)" : "")
-                + (result.end == GameEnd.RULE_DRAW ? " (official-rule draw: " + result.ruleReason + ")" : "")
+                + (result.end == MatchPlayer.End.STEP_CAP ? " (CUT at max steps)" : "")
+                + (result.end == MatchPlayer.End.RULE_DRAW ? " (official-rule draw: " + result.ruleReason + ")" : "")
                 + " | effort=" + String.format(Locale.ROOT, "%.1f", result.meanEffort)
+                + " | cpu/wall=" + String.format(Locale.ROOT, "%.3f", result.timing.meanShare())
+                + " | sibling load=" + String.format(Locale.ROOT, "%.1f%%", siblingLoad)
+                + (result.resumed() ? " | resumed, played in " + result.segments + " stretches" : "")
                 + (running.isEmpty() ? "" : " | other games running: " + running.size())
             );
+        }
+
+        private void audit(
+            final Demand demand, final GameAuditLog.Status status, final MatchPlayer.Result result, final double siblingLoad)
+        {
+            auditLog.append(agentKind, gameName, demand.key, demand.starter, demand.follower, status, result,
+                siblingLoad, progress.completedGames());
         }
     }
 
     /**
-     * Plays one game with an explicit starter contract.
-     *
-     * <p>{@code starterConfig} is assigned to whichever Ludii player ID is the
-     * initial mover after {@code game.start(context)}. This means swapping the
-     * method arguments really swaps who moves first even for a two-player game
-     * whose initial mover is Player 2. The returned outcome is always from the
-     * starter configuration's perspective.</p>
+     * The oldest suspended game of {@code demand}'s series not yet being
+     * continued, or null. It stays in the checkpoint until the game continuing
+     * it ends, so a crash meanwhile loses nothing saved.
      */
-    /** How a game ended. */
-    enum GameEnd
+    private SuspendedGame claimSuspendedGame(final Demand demand)
     {
-        /** By the game's own rules. */
-        NATURAL,
-        /** Cut at max steps; scored as a draw. */
-        STEP_CAP,
-        /** Draw by an official rule missing from Ludii (see {@link OfficialDrawRules}). */
-        RULE_DRAW
-    }
-
-    /** One finished game: starter-perspective outcome, length, and how it ended. */
-    private static final class GameResult
-    {
-        final byte outcome;
-        final int steps;
-        final GameEnd end;
-        /** Which official draw rule ended the game, for RULE_DRAW. */
-        OfficialDrawRules.Reason ruleReason;
-        /** Mean search effort per searched move, both players (see {@link SearchEffortReporting}). */
-        final float meanEffort;
-
-        GameResult(final byte outcome, final int steps, final GameEnd end, final float meanEffort)
+        if (!agentKind.resumable())
+            return null;
+        for (final SuspendedGame saved : progress.suspendedGames())
         {
-            this.outcome = outcome;
-            this.steps = steps;
-            this.end = end;
-            this.meanEffort = meanEffort;
+            if (saved.belongsTo(demand.key, demand.starter, demand.follower) && !claimedGames.contains(saved))
+            {
+                claimedGames.add(saved);
+                return saved;
+            }
         }
+        return null;
     }
 
-    private GameResult playGame(final BetaConfig starterConfig, final BetaConfig followerConfig)
+    /**
+     * Plays one game on an idle Game instance of this search (or a new one),
+     * continuing {@code continued} if given. Every game stops at the next move
+     * boundary once a graceful stop is requested.
+     */
+    private MatchPlayer.Result playGame(
+        final BetaConfig starterConfig, final BetaConfig followerConfig, final SuspendedGame continued)
     {
         Game game = idleGames.poll();
         if (game == null)
-            game = loadGame(gameName);
+            game = MatchPlayer.loadGame(gameName);
         try
         {
-            return playGame(game, starterConfig, followerConfig);
+            if (continued != null && !continued.sameCode(CODE_DIGEST))
+            {
+                // A game is continued only by the code it was played with (pause-contract pitfall:
+                // changing code under a paused job mixes versions).
+                log("A suspended game was saved by other code (digest " + continued.codeDigest + ", now "
+                    + CODE_DIGEST + "); playing it from the start.");
+            }
+            else if (continued != null)
+            {
+                try
+                {
+                    warmUp(game, continued.game, starterConfig);
+                    log("Resuming a suspended game at ply " + (continued.game.steps() + 1)
+                        + " | starter=" + describeAgent(starterConfig) + " | follower=" + describeAgent(followerConfig));
+                    return playGame(game, starterConfig, followerConfig, continued.game);
+                }
+                catch (final MatchPlayer.ResumeMismatchException e)
+                {
+                    log("Could not resume a suspended game (" + e.getMessage() + "); playing it from the start.");
+                }
+            }
+            return playGame(game, starterConfig, followerConfig, null);
         }
         finally
         {
@@ -1086,121 +1214,51 @@ public final class ResumableDifficultySearch implements AutoCloseable
         }
     }
 
-    private GameResult playGame(
-        final Game game,
-        final BetaConfig starterConfig,
-        final BetaConfig followerConfig)
+    private MatchPlayer.Result playGame(
+        final Game game, final BetaConfig starterConfig, final BetaConfig followerConfig, final PartialGame resumeFrom)
     {
-        final Trial trial = new Trial(game);
-        final Context context = new Context(game, trial);
-        game.start(context);
+        return MatchPlayer.play(
+            game,
+            agentKind.createAgent(starterConfig, settings.minMaxNormalize),
+            agentKind.createAgent(followerConfig, settings.minMaxNormalize),
+            settings.thinkingTime,
+            settings.maxSteps,
+            drawRules(gameName, settings),
+            null,
+            resumeFrom,
+            StopRequest::requested
+        );
+    }
 
-        final int starterPlayerId = context.state().mover();
-        if (starterPlayerId != MatchAccounting.PLAYER_ONE
-            && starterPlayerId != MatchAccounting.PLAYER_TWO)
-        {
-            throw new IllegalStateException(
-                "This experiment requires a two-player sequential game whose initial mover "
-                + "is Player 1 or Player 2. Ludii reported mover=" + starterPlayerId
-                + " for " + gameName
-            );
-        }
-        final int followerPlayerId = MatchAccounting.otherPlayer(starterPlayerId);
+    /** Digest of the source this JVM was compiled from (run-matrix.ps1: -Dmatrix.codeDigest), or null. */
+    private static final String CODE_DIGEST = System.getProperty("matrix.codeDigest");
 
-        final AI starterAgent = createAgent(starterConfig);
-        final AI followerAgent = createAgent(followerConfig);
+    /** Throwaway searches before a resumed game continues ({@link #warmUp}). */
+    private static final int WARM_UP_SEARCHES = 3;
 
+    /**
+     * A resumed game runs in a fresh JVM, whose first searches are slower until
+     * the JIT has compiled the search code: an unbroken game reaches that
+     * position with a warm JIT, and a new game takes its cold first moves in the
+     * opening. So before resuming, a throwaway agent of the same kind searches
+     * the saved position {@value #WARM_UP_SEARCHES} times with the normal budget
+     * (about 15 s); its moves are discarded.
+     *
+     * @throws MatchPlayer.ResumeMismatchException if the saved moves do not replay
+     */
+    private void warmUp(final Game game, final PartialGame partial, final BetaConfig config)
+    {
+        final Context position = MatchPlayer.replay(game, partial);
+        final AI agent = agentKind.createAgent(config, settings.minMaxNormalize);
+        agent.initAI(game, position.state().mover());
         try
         {
-            final List<AI> ais = MatchAccounting.assignTwoPlayerSlots(
-                starterAgent,
-                followerAgent,
-                starterPlayerId
-            );
-
-            starterAgent.initAI(game, starterPlayerId);
-            followerAgent.initAI(game, followerPlayerId);
-
-            int steps = 0;
-            final Model model = context.model();
-            // Search effort of the moves that needed a search (more than one legal move).
-            long effortSum = 0L;
-            int effortMoves = 0;
-            final OfficialDrawRules rules = drawRules(gameName, settings);
-            final OfficialDrawRules.Tracker tracker = rules == null ? null : rules.newTracker(game);
-            if (tracker != null)
-                tracker.start(context);
-            OfficialDrawRules.Reason ruleDraw = null;
-
-            while (!context.trial().over() && steps < settings.maxSteps)
-            {
-                final AI mover = ais.get(context.state().playerToAgent(context.state().mover()));
-                final boolean realChoice = game.moves(context).moves().size() > 1;
-                model.startNewStep(context, ais, settings.thinkingTime);
-                steps++;
-                if (realChoice && mover instanceof SearchEffortReporting)
-                {
-                    effortSum += ((SearchEffortReporting) mover).lastSearchEffort();
-                    effortMoves++;
-                }
-                if (tracker != null && !context.trial().over())
-                {
-                    ruleDraw = tracker.afterPly(context);
-                    if (ruleDraw != null)
-                        break;
-                }
-            }
-            final float meanEffort = effortMoves == 0 ? 0.0f : (float) ((double) effortSum / effortMoves);
-
-            if (ruleDraw != null)
-            {
-                final GameResult result = new GameResult(ExperimentProgress.DRAW, steps, GameEnd.RULE_DRAW, meanEffort);
-                result.ruleReason = ruleDraw;
-                return result;
-            }
-            if (context.trial().status() == null)
-                return new GameResult(ExperimentProgress.DRAW, steps, GameEnd.STEP_CAP, meanEffort);
-
-            final double[] ranking = context.trial().ranking();
-            final int starterFinalPlayerId = MatchAccounting.playerControlledByAgent(
-                starterPlayerId,
-                context.state().playerToAgent(MatchAccounting.PLAYER_ONE),
-                context.state().playerToAgent(MatchAccounting.PLAYER_TWO)
-            );
-            return new GameResult(
-                MatchAccounting.outcomeForRanking(ranking, starterFinalPlayerId), steps, GameEnd.NATURAL, meanEffort);
+            for (int i = 0; i < WARM_UP_SEARCHES && !StopRequest.requested(); ++i)
+                agent.selectAction(game, new Context(position), settings.thinkingTime, -1, -1);
         }
         finally
         {
-            try
-            {
-                starterAgent.closeAI();
-            }
-            finally
-            {
-                followerAgent.closeAI();
-            }
-        }
-    }
-
-    private AI createAgent(final BetaConfig config)
-    {
-        switch (agentKind)
-        {
-            case UCT:
-                return new BetaStochasticUCT(
-                    config.alpha(),
-                    config.beta(),
-                    settings.minMaxNormalize
-                );
-            case MINIMAX:
-                return new BetaStochasticMinimax(
-                    config.alpha(),
-                    config.beta(),
-                    settings.minMaxNormalize
-                );
-            default:
-                throw new IllegalStateException("Unsupported agent kind: " + agentKind);
+            agent.closeAI();
         }
     }
 
@@ -1278,15 +1336,20 @@ public final class ResumableDifficultySearch implements AutoCloseable
     }
 
     /**
-     * v5: seat-balanced self-play baseline; interim looks skipped when a sample
-     * has zero variance. (v4 = original rules.)
+     * v7: thinking time is a CPU-time budget on the search thread (see
+     * {@link SearchCpuMeter}), and games whose SMT siblings were busy are
+     * replayed (see {@link CoreLoadMonitor}); otherwise as v5 (seat-balanced
+     * self-play baseline; interim looks skipped when a sample has zero
+     * variance). v6 had the CPU budget only; v5 and earlier used a wall-clock
+     * budget. Neither is comparable.
      */
-    private static String experimentSignature(
+    static String experimentSignature(
         final AgentKind kind,
         final String gameName,
         final Settings settings)
     {
-        return experimentSignature("v5-seat-balanced-base-zero-variance-guard", kind, gameName, settings)
+        return experimentSignature("v7-cpu-time-budget-quiet-siblings", kind, gameName, settings)
+            + "|max-sibling-load=" + CoreLoadMonitor.MAX_MEAN_SIBLING_LOAD
             + (kind == AgentKind.MINIMAX ? "|minimax-values=rescaled-0.8" : "")
             + (drawRules(gameName, settings) != null ? "|draw-rules=" + OfficialDrawRules.VERSION : "");
     }

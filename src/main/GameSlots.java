@@ -13,11 +13,13 @@ import java.util.concurrent.atomic.AtomicInteger;
  * fair share of the slots ({@code slots / running searches} rounded up), so
  * that when only a few searches are left they can play several games at once
  * instead of leaving the slots idle.</p>
+ *
+ * <p>The number of slots can change while games run ({@link #resize}).</p>
  */
 public final class GameSlots
 {
-    private final int totalSlots;
-    private final Semaphore permits;
+    private volatile int totalSlots;
+    private final ResizableSemaphore permits;
     private final AtomicInteger activeSearches = new AtomicInteger();
     private final ExecutorService gameThreads;
 
@@ -26,7 +28,7 @@ public final class GameSlots
         if (totalSlots < 1)
             throw new IllegalArgumentException("totalSlots must be >= 1");
         this.totalSlots = totalSlots;
-        this.permits = new Semaphore(totalSlots, true);
+        this.permits = new ResizableSemaphore(totalSlots);
         final AtomicInteger counter = new AtomicInteger();
         this.gameThreads = Executors.newCachedThreadPool(runnable ->
         {
@@ -45,6 +47,22 @@ public final class GameSlots
     public int totalSlots()
     {
         return totalSlots;
+    }
+
+    /**
+     * Changes the number of slots. With more, waiting games start at once;
+     * with fewer, running games finish, but no new game starts until fewer
+     * than {@code newTotal} are running.
+     */
+    public synchronized void resize(final int newTotal)
+    {
+        if (newTotal < 1)
+            throw new IllegalArgumentException("totalSlots must be >= 1");
+        if (newTotal > totalSlots)
+            permits.release(newTotal - totalSlots);
+        else if (newTotal < totalSlots)
+            permits.shrink(totalSlots - newTotal);
+        totalSlots = newTotal;
     }
 
     public void register()
@@ -88,6 +106,12 @@ public final class GameSlots
         }
     }
 
+    /** Waits up to {@code timeout} for a slot (fair: never jumps ahead of a waiting search). */
+    public boolean tryAcquire(final long timeout, final TimeUnit unit) throws InterruptedException
+    {
+        return permits.tryAcquire(timeout, unit);
+    }
+
     public void release()
     {
         permits.release();
@@ -96,5 +120,22 @@ public final class GameSlots
     public ExecutorService gameThreads()
     {
         return gameThreads;
+    }
+
+    /** A fair semaphore whose permits can be taken away while they are in use. */
+    private static final class ResizableSemaphore extends Semaphore
+    {
+        private static final long serialVersionUID = 1L;
+
+        ResizableSemaphore(final int permits)
+        {
+            super(permits, true);
+        }
+
+        /** Removes permits; available permits may go negative until enough are released. */
+        void shrink(final int reduction)
+        {
+            reducePermits(reduction);
+        }
     }
 }
