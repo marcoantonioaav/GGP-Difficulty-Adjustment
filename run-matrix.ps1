@@ -342,7 +342,35 @@ function Wait-WhilePausedAll {
     Log "Machine-wide pause over; starting."
 }
 
+# Launch gate (pitfall 2026-11-15, "A RAM gate passes while a job you just started is still growing"):
+# a JVM starts only with its peak (fixed, pre-touched heap + ~350 MB non-heap) plus 1.5 GB physical
+# memory free, read inside a lock shared by every instance's launcher (build\logs\launch.lock). The lock
+# is held until the new JVM has pre-touched its heap (or 60 s), so a second launcher (resume.ps1 starts
+# instances back to back) sees the first JVM's real size. An OS file lock: released if the holder dies.
+$launchLock = Join-Path $logDir "launch.lock"
+$launchHeadroomMb = 1500
+$heapMb = if ($Heap -match '^(\d+)[mM]$') { [int]$matches[1] } elseif ($Heap -match '^(\d+)[gG]$') { 1024 * [int]$matches[1] } else { throw "Heap '$Heap' is not <n>m or <n>g" }
+$jvmPeakMb = $heapMb + 350
+function Get-FreeMb {
+    try { return [int](Get-Counter '\Memory\Available MBytes' -ErrorAction Stop).CounterSamples[0].CookedValue } catch { return 0 }
+}
+function Enter-LaunchLock {
+    while ($true) {
+        try { return [IO.File]::Open($launchLock, 'OpenOrCreate', 'ReadWrite', 'None') } catch { Start-Sleep -Seconds 2 }
+    }
+}
+# Waits (inside the lock) until the new JVM's resident size reaches ~90% of its heap, i.e. pre-touch done.
+function Wait-JvmGrown($process) {
+    $deadline = (Get-Date).AddSeconds(60)
+    while ((Get-Date) -lt $deadline -and -not $process.HasExited) {
+        $process.Refresh()
+        if ($process.WorkingSet64 -ge 0.9 * $heapMb * 1MB) { return }
+        Start-Sleep -Seconds 1
+    }
+}
+
 $restarts = 0
+$waitingForMemory = $false
 while ($true) {
     Wait-WhilePausedAll
     $fileMask = Read-AffinityFile
@@ -361,18 +389,36 @@ while ($true) {
         Set-Content -Path $pausedFile -Value "stopped $(Get-Date -Format s)" -Encoding UTF8
         break
     }
-    # The machine-wide pause may have begun since the check at the top of this loop: back to waiting.
-    if (Test-Path $pauseAllFlag) { continue }
-    $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
-    $out = "build\logs\$instance-$stamp.out.log"
-    $err = "build\logs\$instance-$stamp.err.log"
-    $p = Start-Process -FilePath "$jdk\java.exe" -ArgumentList $jvmArgs -NoNewWindow -PassThru `
-        -RedirectStandardOutput $out -RedirectStandardError $err
-    # Windows PowerShell 5.1 loses a Start-Process -PassThru exit code unless the handle is read while the
-    # process runs (seen 2026-11-14: a graceful stop's code 4 read as empty and taken for a crash).
-    $null = $p.Handle
-    $p.PriorityClass = $Priority
-    if ($Affinity -ne 0) { $p.ProcessorAffinity = [IntPtr]$Affinity }
+    $lock = Enter-LaunchLock
+    try {
+        # The machine-wide pause may have begun since the check at the top of this loop: back to waiting.
+        if (Test-Path $pauseAllFlag) { continue }
+        $free = Get-FreeMb
+        if ($free -lt $jvmPeakMb + $launchHeadroomMb) {
+            if (-not $waitingForMemory) {
+                Log "Waiting for memory: $free MB free, need $($jvmPeakMb + $launchHeadroomMb) (JVM peak ~$jvmPeakMb + $launchHeadroomMb headroom)."
+                $waitingForMemory = $true
+            }
+            $lock.Dispose(); $lock = $null
+            Start-Sleep -Seconds 30
+            continue
+        }
+        if ($waitingForMemory) { Log "Memory available ($free MB free); starting."; $waitingForMemory = $false }
+        if (Test-Path $stopFile) { continue }   # handled at the top of the loop
+        $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+        $out = "build\logs\$instance-$stamp.out.log"
+        $err = "build\logs\$instance-$stamp.err.log"
+        $p = Start-Process -FilePath "$jdk\java.exe" -ArgumentList $jvmArgs -NoNewWindow -PassThru `
+            -RedirectStandardOutput $out -RedirectStandardError $err
+        # Windows PowerShell 5.1 loses a Start-Process -PassThru exit code unless the handle is read while
+        # the process runs (seen 2026-11-14: a graceful stop's code 4 read as empty and taken for a crash).
+        $null = $p.Handle
+        $p.PriorityClass = $Priority
+        if ($Affinity -ne 0) { $p.ProcessorAffinity = [IntPtr]$Affinity }
+        Wait-JvmGrown $p
+    } finally {
+        if ($lock) { $lock.Dispose() }
+    }
     $cpus = if ($Affinity -ne 0) { "0x{0:X}" -f $Affinity } else { "any" }
     Log "JVM PID $($p.Id) started: $Workers workers, heap $Heap, priority $Priority, CPUs $cpus, stdout $out"
     # Restart the load sampler if it died: without it every game counts as unknown load and is replayed.
