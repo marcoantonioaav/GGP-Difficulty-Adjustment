@@ -205,6 +205,7 @@ if ($Detach) {
 
 function Compile([string]$outDir, [string]$srcDir = "src\main") {
     New-Item -ItemType Directory -Force $outDir | Out-Null
+    $global:LASTEXITCODE = $null   # never a stale code if javac does not run (pitfall 2026-11-15)
     & "$jdk\javac.exe" -encoding UTF-8 -nowarn -d $outDir -cp "lib\Ludii-1.3.2.jar;lib\commons-math3-3.6.1.jar" (Get-ChildItem "$srcDir\*.java").FullName
     if ($LASTEXITCODE -ne 0) { throw "Compilation failed" }
 }
@@ -219,8 +220,9 @@ if ($Status -or $Report) {
     # Separate output folder: never replace classes under a running experiment JVM.
     Compile "build\status-classes"
     $mode = if ($Report) { "--report" } else { "--status" }
+    $global:LASTEXITCODE = $null
     & "$jdk\java.exe" -cp "build\status-classes;lib\Ludii-1.3.2.jar;lib\commons-math3-3.6.1.jar" main.ExperimentMatrix $mode --defer-file $deferFile
-    exit $LASTEXITCODE
+    exit $(if ($null -eq $LASTEXITCODE) { 1 } else { $LASTEXITCODE })
 }
 
 # The old one-experiment entry points write the same checkpoints.

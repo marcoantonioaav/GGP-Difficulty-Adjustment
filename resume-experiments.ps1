@@ -55,8 +55,9 @@ if ((Test-Path "build\logs\matrix.enabled") -and -not (Test-Path "build\logs\mat
     if (Test-Path "D:\Projetos\Session Management\paused.flag") { Log "machine-wide pause (paused.flag); not resumed"; exit 0 }
     # Every run-matrix.ps1 instance (main matrix, big-trees, ...) with its current settings, as the
     # machine-wide resume does; instances stopped on purpose or finished are skipped.
+    $global:LASTEXITCODE = $null   # never a stale code if resume.ps1 does not run (pitfall 2026-11-15)
     $output = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "experiment-hooks\resume.ps1") -AtLogon
-    $code = $LASTEXITCODE
+    $code = if ($null -eq $LASTEXITCODE) { 1 } else { $LASTEXITCODE }
     Log "matrix instances resumed (resume.ps1 exit $code): $($output -join ' | ')"
     # Passed through (pitfall: a wrapper without an explicit exit code reports 0 whatever its child returned).
     exit $code

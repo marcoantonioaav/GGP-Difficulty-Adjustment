@@ -40,6 +40,7 @@ foreach ($name in $wanted) {
     if (-not $recorded -and (Test-Path (Join-Path $logs "$name.paused"))) { Write-Host "$name stopped on purpose; not resumed"; continue }
     if ((Get-RunningInstances) -contains $name) { Write-Host "$name already running"; continue }
     $extra = $instances[$name]
+    $global:LASTEXITCODE = $null   # never a stale code if the launcher does not run (pitfall 2026-11-15)
     & powershell -NoProfile -ExecutionPolicy Bypass -File $launcher -Detach -Name $name -Priority $priority @extra
     if ($LASTEXITCODE -ne 0) { Write-Host "Could not start $name"; exit 1 }
     $started += $name
