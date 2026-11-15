@@ -1,0 +1,390 @@
+# Runs the whole UCT/Minimax x 100/300-steps experiment matrix in ONE JVM.
+#
+#   powershell -ExecutionPolicy Bypass -File run-matrix.ps1 -Detach    # start in the background (survives closing the terminal)
+#   powershell -ExecutionPolicy Bypass -File run-matrix.ps1            # run in this terminal
+#   powershell -ExecutionPolicy Bypass -File run-matrix.ps1 -Status    # progress table
+#   powershell -ExecutionPolicy Bypass -File run-matrix.ps1 -Report    # progress + win/draw/loss counts
+#   powershell -ExecutionPolicy Bypass -File run-matrix.ps1 -Stop      # stop a running matrix (stays stopped across reboots until the next start)
+#
+# With -Name <instance> -Only "AGENT:Game.lud[,AGENT:Game.lud...]", the same commands run, or stop, a
+# separate instance with only those searches (e.g. ones that need a bigger heap than the matrix), with
+# its own files (prefixed with the instance name). The main matrix (instance "matrix") defers those
+# searches (build\logs\matrix.deferred) and leaves other instances alone. experiment-hooks\resume.ps1
+# knows every instance's settings (since 2026-11-10: "big-trees" for the UCT searches with big trees).
+#
+# Every finished game is checkpointed. -Stop is graceful (see $stopFile below): Minimax games in
+# progress are saved at a move boundary and resume from there; UCT games in progress are replayed.
+# A power loss or crash loses the games in progress. The JVM is restarted automatically if it exits
+# with an error (e.g. out of memory). Logs: build\logs\.
+param(
+    [int]$Workers = [Math]::Max(1, [int]([Environment]::ProcessorCount / 2)),
+    # Main matrix: 768 MB since 2026-11-11 (small-tree searches only, one game at a time; peaks ~500 MB);
+    # the big-tree UCT searches run as their own instance with a bigger heap (see experiment-hooks\resume.ps1).
+    [string]$Heap = "768m",
+    [ValidateSet("Normal", "AboveNormal", "High", "BelowNormal")]
+    [string]$Priority = "Normal",   # shared machine: the user approved Normal (2026-10-24) and AboveNormal on pinned cores (2026-11-07); fixed time per move needs a full core
+    # Logical CPUs the JVM may run on, as a bit mask (e.g. 0xFC0 = CPUs 6-11); 0 = any CPU.
+    [long]$Affinity = 0,
+    # Run only these searches ("AGENT:Game.lud", comma-separated) as a separate instance.
+    [string]$Only = "",
+    # Instance name (default: "matrix", or derived from -Only).
+    [string]$Name = "",
+    [switch]$Status,
+    [switch]$Report,
+    [switch]$Detach,
+    [switch]$Stop
+)
+
+$ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
+
+function ConvertTo-InstanceName([string]$text) { ($text.ToLower() -replace '\.lud', '' -replace '[^a-z0-9]+', '-').Trim('-') }
+# The main matrix keeps its historical file names; another instance prefixes them with its name.
+$instance = if ($Name) { $Name } elseif ($Only) { ConvertTo-InstanceName $Only } else { "matrix" }
+$classesDir = if ($instance -ne "matrix") { "build\classes-$instance" } else { "build\classes" }
+$gcLog = if ($instance -ne "matrix") { "build/logs/gc-$instance.log" } else { "build/logs/gc.log" }
+
+$jdk = "C:\Program Files\Java\jdk-17.0.1\bin"
+$cp = "$classesDir;lib\Ludii-1.3.2.jar;lib\commons-math3-3.6.1.jar"
+$logDir = Join-Path $PSScriptRoot "build\logs"
+$launcherLog = Join-Path $logDir $(if ($instance -ne "matrix") { "$instance.launcher.log" } else { "launcher.log" })
+$doneFile = Join-Path $logDir "$instance.done"
+# Written by -Stop, removed by the next start: a stopped matrix stays stopped across reboots.
+$pausedFile = Join-Path $logDir "$instance.paused"
+# Searches not to start ("AGENT:Game.lud" per line), e.g. one that needs more memory than the JVM has.
+$deferFile = "build/logs/matrix.deferred"
+New-Item -ItemType Directory -Force $classesDir, $logDir | Out-Null
+
+function Log([string]$message) {
+    $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $message"
+    Write-Host $line
+    Add-Content -Path $launcherLog -Value $line -Encoding UTF8
+}
+
+# Starts a process through WMI, so it is not a child of this terminal/session, and with no window:
+# with Windows Terminal as the default terminal, -WindowStyle Hidden alone still opens a visible tab
+# (seen 2026-11-11); ShowWindow = 0 keeps it in a hidden classic console instead.
+function Start-Detached([string]$commandLine) {
+    $startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }
+    Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
+        CommandLine = $commandLine; CurrentDirectory = $PSScriptRoot; ProcessStartupInformation = $startup }
+}
+
+# The instance a launcher or JVM belongs to: JVMs carry -Dmatrix.instance, launchers -Name; older
+# ones (before 2026-11-10) only --only/-Only, or nothing for the main matrix.
+function Get-InstanceOf([string]$commandLine) {
+    if ($commandLine -match '-Dmatrix\.instance=(\S+)') { return $matches[1] }
+    if ($commandLine -match '\s-Name\s+"?([^"\s]+)') { return $matches[1] }
+    if ($commandLine -match '-(-o|O)nly\s+"([^"]+)"') { return ConvertTo-InstanceName $matches[2] }
+    return "matrix"
+}
+function Test-ThisInstance([string]$commandLine) { return (Get-InstanceOf $commandLine) -eq $instance }
+
+function Find-MatrixJvm {
+    Get-CimInstance Win32_Process -Filter "Name like 'java%.exe'" |
+        Where-Object { $_.CommandLine -match 'main\.ExperimentMatrix' -and $_.CommandLine -notmatch '--status|--report' -and
+            (Test-ThisInstance $_.CommandLine) }
+}
+
+# Graceful stop (pause contract of D:\Projetos\Session Management, 2026-11-14): -Stop creates this file;
+# the JVM (--stop-file) stops every game at its next move boundary, saves the Minimax games in progress
+# (they resume from that ply), drops the UCT ones (replayed: their reused search tree cannot be saved;
+# user decision 2026-11-14), checkpoints, and exits with code 4. Removed when the launcher starts.
+$stopFile = Join-Path $logDir "$instance.stop"
+# How long -Stop waits for that before killing the JVM (a move takes at most ~50 s of wall time).
+$gracefulStopSeconds = 110
+
+function Find-Launchers {
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
+        Where-Object { $_.CommandLine -match 'run-matrix\.ps1' -and $_.CommandLine -notmatch '\s-Stop' -and
+            $_.ProcessId -ne $PID -and (Test-ThisInstance $_.CommandLine) }
+}
+
+# Exit codes (pause contract): 0 = stopped with everything saved, 2 = had to kill the JVM (games in
+# progress lost), 1 = could not stop it.
+# Kills this instance's launchers and the compiler they may be running. A launcher killed while compiling
+# would leave its javac running as an orphan, still writing the classes directory while a later launcher
+# compiles and starts a JVM from it. Only verified children: parent PID plus a creation time after the
+# launcher's (pitfalls: never taskkill /T).
+function Stop-Launchers {
+    foreach ($l in @(Find-Launchers)) {
+        $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($l.ProcessId) AND Name='javac.exe'" |
+            Where-Object { $_.CreationDate -ge $l.CreationDate })
+        Stop-Process -Id $l.ProcessId -Force -ErrorAction SilentlyContinue
+        Write-Host "Stopped launcher PID $($l.ProcessId)"
+        foreach ($c in $children) {
+            Stop-Process -Id $c.ProcessId -Force -ErrorAction SilentlyContinue
+            Log "Stopped launcher $($l.ProcessId)'s compiler (javac PID $($c.ProcessId)); the next start recompiles everything."
+        }
+    }
+}
+
+function Request-Stop {
+    Set-Content -Path $stopFile -Value "stop requested $(Get-Date -Format s)" -Encoding ASCII
+}
+
+# Stops this instance's running JVMs through the stop file; returns 0 (none running, or all stopped with
+# their state saved) or 2 (one had to be killed).
+function Stop-MatrixJvm {
+    if (@(Find-MatrixJvm).Count -eq 0) { return 0 }
+    # Rewritten here too: a launcher that was just starting deletes the stop file at its start.
+    Request-Stop
+    Log "Graceful stop requested ($stopFile); waiting up to $gracefulStopSeconds s for the JVM to save its state."
+    $deadline = (Get-Date).AddSeconds($gracefulStopSeconds)
+    while ((Get-Date) -lt $deadline -and @(Find-MatrixJvm).Count -gt 0) { Start-Sleep -Seconds 2 }
+    $left = @(Find-MatrixJvm)
+    if ($left.Count -eq 0) {
+        Log "JVM stopped gracefully: Minimax games in progress saved, UCT games in progress dropped (replayed later)."
+        return 0
+    }
+    # Launchers first, so none restarts the JVM.
+    Stop-Launchers
+    # (Not fatal if it exited meanwhile: the final check below reports anything still running.)
+    $left | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    # (Not $workers: PowerShell names are case-insensitive, and $Workers is an [int] parameter.)
+    $slotCount = "?"
+    try {
+        $mask = [Convert]::ToInt64(((Get-Content (Join-Path $logDir "$instance.affinity") -Raw).Trim() -replace '^0[xX]', ''), 16)
+        $slotCount = 0; while ($mask -ne 0) { $slotCount += $mask -band 1; $mask = $mask -shr 1 }
+    } catch {}
+    Log "FORCED stop: the JVM did not stop within $gracefulStopSeconds s and was killed. Lost: the games in progress (up to $slotCount, one per game slot; see this instance's audit log for the last ones recorded)."
+    return 2
+}
+
+if ($Stop) {
+    # Written first, even with no JVM running: a launcher about to start one sees it and starts nothing, and
+    # a JVM born during this stop exits at its first chance (pitfall 2026-11-15: a pause right after a
+    # launch can miss a child still being born).
+    Request-Stop
+    $code = Stop-MatrixJvm
+    # A launcher waiting between restarts or for the machine-wide pause has nothing to save.
+    $deadline = (Get-Date).AddSeconds(15)
+    while ((Get-Date) -lt $deadline -and @(Find-Launchers).Count -gt 0) { Start-Sleep -Seconds 1 }
+    Stop-Launchers
+    # A launcher killed while launching can leave a JVM born after the scans above. JVMs are found by
+    # command line (instance name), not by parent, so an orphan is found too. Re-scan 3 x 400 ms, and
+    # again after stopping any found.
+    $quietScans = 0
+    while ($quietScans -lt 3) {
+        Start-Sleep -Milliseconds 400
+        if (@(Find-MatrixJvm).Count -gt 0) {
+            Log "A JVM appeared after the launchers were stopped; stopping it too."
+            $code = [Math]::Max($code, (Stop-MatrixJvm))
+            $quietScans = 0
+        } else {
+            $quietScans++
+        }
+    }
+    Remove-Item $stopFile -ErrorAction SilentlyContinue
+    Set-Content -Path $pausedFile -Value "stopped $(Get-Date -Format s)" -Encoding UTF8
+    if (@(Find-MatrixJvm).Count -gt 0 -or @(Find-Launchers).Count -gt 0) {
+        Log "Could not stop $instance."
+        exit 1
+    }
+    Log "Stopped by -Stop; not resumed at logon until the next start."
+    exit $code
+}
+
+if ($Detach) {
+    $self = Join-Path $PSScriptRoot "run-matrix.ps1"
+    $cmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$self`" -Workers $Workers -Heap $Heap -Priority $Priority -Affinity $Affinity"
+    $cmd += " -Name $instance"
+    if ($Only) { $cmd += " -Only `"$Only`"" }
+    $r = Start-Detached $cmd
+    if ($r.ReturnValue -ne 0) { throw "Could not start detached launcher (WMI code $($r.ReturnValue))" }
+    Write-Host "Detached launcher started, PID $($r.ProcessId). Log: $launcherLog"
+    exit 0
+}
+
+function Compile([string]$outDir, [string]$srcDir = "src\main") {
+    New-Item -ItemType Directory -Force $outDir | Out-Null
+    & "$jdk\javac.exe" -encoding UTF-8 -nowarn -d $outDir -cp "lib\Ludii-1.3.2.jar;lib\commons-math3-3.6.1.jar" (Get-ChildItem "$srcDir\*.java").FullName
+    if ($LASTEXITCODE -ne 0) { throw "Compilation failed" }
+}
+
+# While build\matrix-src exists, the matrix is built from it instead of src\
+# (a frozen copy, so a restart after a power cut runs the same code while
+# src\ is edited). The 2026-10-28 freeze was retired on 2026-11-08 (kept as
+# build\matrix-src-frozen-20261028) when the CPU-time budget was introduced.
+$matrixSrc = if (Test-Path "build\matrix-src\main") { "build\matrix-src\main" } else { "src\main" }
+
+if ($Status -or $Report) {
+    # Separate output folder: never replace classes under a running experiment JVM.
+    Compile "build\status-classes"
+    $mode = if ($Report) { "--report" } else { "--status" }
+    & "$jdk\java.exe" -cp "build\status-classes;lib\Ludii-1.3.2.jar;lib\commons-math3-3.6.1.jar" main.ExperimentMatrix $mode --defer-file $deferFile
+    exit $LASTEXITCODE
+}
+
+# The old one-experiment entry points write the same checkpoints.
+# (java.exe running those classes only: a javac compiling BinarySearchAutoDifficultyAdjustment.java is not one.)
+$old = Get-CimInstance Win32_Process -Filter "Name='java.exe' OR Name='javaw.exe'" |
+    Where-Object { $_.CommandLine -match '\smain\.(Minimax)?BinarySearchAutoDifficultyAdjustment\b' }
+if ($old) {
+    $old | ForEach-Object { Log "Running: PID $($_.ProcessId) $($_.CommandLine)" }
+    throw "Stop the old experiment JVM(s) above first (they would write the same checkpoints)."
+}
+if (Find-MatrixJvm) { throw "This ExperimentMatrix instance ($instance) is already running." }
+# Nor may a second launcher of this instance run: both would empty and rebuild the same classes folder
+# (each instance has its own: build\classes for "matrix", build\classes-<instance> for the others).
+# A -Detach, -Status or -Report call of this script is not a launcher.
+$otherLaunchers = @(Find-Launchers | Where-Object { $_.CommandLine -notmatch '\s-(Detach|Status|Report)\b' })
+if ($otherLaunchers.Count -gt 0) {
+    throw "Another launcher of instance $instance is running (PID $(($otherLaunchers | ForEach-Object ProcessId) -join ', '))."
+}
+# The CPU mask lives in build\logs\<instance>.affinity, so the machine's coordinator
+# can change it while the matrix runs: it sets the JVM's affinity live and
+# writes the new mask there; the JVM re-reads the file and keeps one game slot
+# per CPU of the mask, and every restart uses the current mask. An explicit
+# -Affinity replaces the file. With a mask, -Workers is ignored.
+$affinityFile = Join-Path $logDir "$instance.affinity"
+$allCpus = (1L -shl [Environment]::ProcessorCount) - 1
+
+function Test-Affinity([long]$mask) {
+    return $mask -gt 0 -and ($mask -band -bnot $allCpus) -eq 0
+}
+
+function Read-AffinityFile {
+    if (-not (Test-Path $affinityFile)) { return 0L }
+    $text = (Get-Content $affinityFile -Raw).Trim()
+    try { $mask = [Convert]::ToInt64(($text -replace '^0[xX]', ''), 16) } catch { $mask = 0L }
+    if (Test-Affinity $mask) { return $mask }
+    Log "Ignoring $affinityFile`: '$text' is not a mask of this machine's CPUs."
+    return 0L
+}
+
+function Count-Cpus([long]$mask) {
+    $count = 0
+    while ($mask -ne 0) { $count += $mask -band 1; $mask = $mask -shr 1 }
+    return $count
+}
+
+if ($Affinity -ne 0) {
+    if (-not (Test-Affinity $Affinity)) {
+        throw ("Affinity 0x{0:X} names CPUs this machine does not have (all CPUs: 0x{1:X})." -f $Affinity, $allCpus)
+    }
+    Set-Content -Path $affinityFile -Value ("0x{0:X}" -f $Affinity) -Encoding ASCII
+}
+# A stop file left from an earlier stop is stale. Removed before compiling, so that a -Stop arriving from
+# here on is seen by the check before each JVM launch.
+Remove-Item $stopFile -ErrorAction SilentlyContinue
+# A clean build: no class file left from a compile killed half-way, or from a source since deleted, can
+# reach the JVM. Safe here: no JVM of this instance is running (checked above), and every JVM starts only
+# after this launcher's own compile succeeded.
+if (Test-Path $classesDir) { Remove-Item (Join-Path $classesDir "*") -Recurse -Force }
+Compile $classesDir $matrixSrc
+# Digest of the compiled source (file names and contents): a game suspended by a graceful stop is
+# continued only by the same code; otherwise it is replayed from the start (pause-contract pitfall
+# "changing code under a paused or running job mixes versions", 2026-11-14).
+$sha = [Security.Cryptography.SHA256]::Create()
+$fileHashes = (Get-ChildItem "$matrixSrc\*.java" | Sort-Object Name | ForEach-Object { "$($_.Name)=$((Get-FileHash $_.FullName -Algorithm SHA256).Hash)" }) -join ";"
+$codeDigest = (-join ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($fileHashes)) | ForEach-Object { $_.ToString("x2") })).Substring(0, 16)
+Log "Compiled the matrix from $matrixSrc into $classesDir (code digest $codeDigest)"
+
+# Per-CPU load log for the quiet-sibling rule (main.CoreLoadMonitor): one sampler for all
+# instances, pinned to core 3 (CPUs 6-7, kept free of games); games are replayed while it is down.
+$loadLog = "build/logs/cpu-load.csv"
+function Start-LoadSampler {
+    # Only a process running the sampler file, not one whose command merely mentions it.
+    $running = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
+        Where-Object { $_.CommandLine -match '-File\s+"?[^"]*sample-cpu-load\.ps1' }
+    if ($running) { return }
+    $sampler = Join-Path $PSScriptRoot "sample-cpu-load.ps1"
+    $r = Start-Detached "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$sampler`""
+    if ($r.ReturnValue -ne 0) { Log "Could not start the CPU load sampler (WMI code $($r.ReturnValue))"; return }
+    (Get-Process -Id $r.ProcessId).ProcessorAffinity = [IntPtr][long]0xC0
+    Log "CPU load sampler started: PID $($r.ProcessId), CPUs 0xC0, log $loadLog"
+}
+Start-LoadSampler
+
+Remove-Item $doneFile, $pausedFile -ErrorAction SilentlyContinue
+if (-not $Only) {
+    # Lets resume-experiments.ps1 (logon task) restart the matrix after a reboot.
+    Set-Content -Path (Join-Path $logDir "matrix.enabled") -Value "enabled $(Get-Date -Format s)" -Encoding UTF8
+}
+
+$jvmOptions = @(
+    # Fixed, pre-touched heap: a heap that shrinks and regrows makes Windows zero newly committed
+    # pages all the time (kernel time that lands on our cores' SMT siblings; ~4,000 faults/s on
+    # 2026-11-08). The full heap stays resident instead.
+    "-Xms$Heap", "-Xmx$Heap", "-XX:+AlwaysPreTouch",
+    "-XX:+UseG1GC",
+    "-XX:ParallelGCThreads=2", "-XX:ConcGCThreads=1", "-XX:CICompilerCount=2",
+    "-XX:+ExitOnOutOfMemoryError",
+    "-Xlog:gc:file=${gcLog}:time,uptime:filecount=3,filesize=20m",
+    "-Dfile.encoding=UTF-8", "-Dmatrix.instance=$instance", "-Dmatrix.codeDigest=$codeDigest",
+    "-cp", $cp, "main.ExperimentMatrix"
+)
+# Game names contain spaces: quoted for the java command line.
+$searchArgs = if ($Only) { @($Only -split ',' | ForEach-Object { "--only", "`"$($_.Trim())`"" }) } else { @("--defer-file", $deferFile) }
+
+# The machine-wide pause of D:\Projetos\Session Management (pause-all.ps1 / resume-all.ps1): while
+# its flag exists, no experiment JVM may start, so the launcher waits (resume-all.ps1 starts this
+# launcher through experiment-hooks\resume.ps1 before it removes the flag).
+$pauseAllFlag = "D:\Projetos\Session Management\paused.flag"
+function Wait-WhilePausedAll {
+    if (-not (Test-Path $pauseAllFlag)) { return }
+    Log "Waiting: $pauseAllFlag exists (machine-wide pause)."
+    while (Test-Path $pauseAllFlag) { Start-Sleep -Seconds 10 }
+    Log "Machine-wide pause over; starting."
+}
+
+$restarts = 0
+while ($true) {
+    Wait-WhilePausedAll
+    $fileMask = Read-AffinityFile
+    if ($fileMask -ne 0) {
+        $Affinity = $fileMask
+        $Workers = Count-Cpus $Affinity
+    }
+    Start-LoadSampler
+    $jvmArgs = $jvmOptions + @("--workers", "$Workers", "--cpu-load-file", $loadLog,
+        "--stop-file", ($stopFile -replace '\\', '/')) + $searchArgs
+    if ($Affinity -ne 0) { $jvmArgs += @("--cpu-mask-file", ($affinityFile -replace '\\', '/')) }
+    # Checked right before launching (pitfall: waiters that launch work check the cancel file first). This
+    # launcher deleted the stop file when it started, so one here means a -Stop is in progress.
+    if (Test-Path $stopFile) {
+        Log "Stop requested before the JVM was launched; not starting it."
+        Set-Content -Path $pausedFile -Value "stopped $(Get-Date -Format s)" -Encoding UTF8
+        break
+    }
+    $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+    $out = "build\logs\$instance-$stamp.out.log"
+    $err = "build\logs\$instance-$stamp.err.log"
+    $p = Start-Process -FilePath "$jdk\java.exe" -ArgumentList $jvmArgs -NoNewWindow -PassThru `
+        -RedirectStandardOutput $out -RedirectStandardError $err
+    # Windows PowerShell 5.1 loses a Start-Process -PassThru exit code unless the handle is read while the
+    # process runs (seen 2026-11-14: a graceful stop's code 4 read as empty and taken for a crash).
+    $null = $p.Handle
+    $p.PriorityClass = $Priority
+    if ($Affinity -ne 0) { $p.ProcessorAffinity = [IntPtr]$Affinity }
+    $cpus = if ($Affinity -ne 0) { "0x{0:X}" -f $Affinity } else { "any" }
+    Log "JVM PID $($p.Id) started: $Workers workers, heap $Heap, priority $Priority, CPUs $cpus, stdout $out"
+    # Restart the load sampler if it died: without it every game counts as unknown load and is replayed.
+    while (-not $p.WaitForExit(60000)) { Start-LoadSampler }
+    if ($p.ExitCode -eq 0) {
+        Log "All searches finished."
+        Set-Content -Path $doneFile -Value "finished $(Get-Date -Format s)" -Encoding UTF8
+        break
+    }
+    if ($p.ExitCode -eq 4) {
+        # Graceful stop (-Stop, which also writes the .paused file and reports to the caller).
+        Log "JVM stopped on request with its state saved (exit code 4)."
+        Set-Content -Path $pausedFile -Value "stopped $(Get-Date -Format s)" -Encoding UTF8
+        break
+    }
+    if ($p.ExitCode -eq 3) {
+        # Not done: the deferred searches still have to run. Treated like -Stop (no logon resume).
+        Log "All searches finished except the deferred ones ($deferFile); stopping. Remove them from that file and start again to run them."
+        Set-Content -Path $pausedFile -Value "only deferred searches left $(Get-Date -Format s)" -Encoding UTF8
+        break
+    }
+    $restarts++
+    Log "JVM exited with code $($p.ExitCode) (restart #$restarts); restarting in 60 s. See $err"
+    if ($restarts -ge 20) {
+        Log "Too many restarts, giving up."
+        Set-Content -Path $doneFile -Value "gave up after $restarts restarts $(Get-Date -Format s)" -Encoding UTF8
+        exit 1
+    }
+    Start-Sleep -Seconds 60
+}
