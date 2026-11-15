@@ -361,6 +361,8 @@ while ($true) {
         Set-Content -Path $pausedFile -Value "stopped $(Get-Date -Format s)" -Encoding UTF8
         break
     }
+    # The machine-wide pause may have begun since the check at the top of this loop: back to waiting.
+    if (Test-Path $pauseAllFlag) { continue }
     $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
     $out = "build\logs\$instance-$stamp.out.log"
     $err = "build\logs\$instance-$stamp.err.log"
