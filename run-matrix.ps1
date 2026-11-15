@@ -282,6 +282,7 @@ if ($Affinity -ne 0) {
 # the mask when they are created (a JVM pinned after Start-Process ran unpinned for its first moments,
 # and javac, ~10 s of CPU, not at all: on an SMT sibling of a running game it would load that game's core).
 # The mask can change live (the affinity file), so this runs again before each launch.
+$launcherHomeMask = 0x3CL   # where the launcher waits while its JVM runs (see the launch loop)
 function Set-LauncherAffinity {
     $mask = if ($Affinity -ne 0) { $Affinity } else { Read-AffinityFile }
     if ($mask -ne 0) { [Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity = [IntPtr]$mask }
@@ -447,6 +448,10 @@ while ($true) {
             }
         }
         Wait-JvmGrown $p
+        # Off the game's CPU once its JVM runs: the launcher's per-minute checks (process queries, log
+        # writes) must not run beside the timed game. CCX0 (0x3C), not core 0 (0x3) and not core 3
+        # (0xC0, the sampler's); its next launch pins it to the instance's mask again first.
+        if ($Affinity -ne 0) { [Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity = [IntPtr]$launcherHomeMask }
     } finally {
         if ($lock) { $lock.Dispose() }
     }
