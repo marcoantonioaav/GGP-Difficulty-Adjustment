@@ -58,7 +58,14 @@ New-Item -ItemType Directory -Force $classesDir, $logDir | Out-Null
 function Log([string]$message) {
     $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $message"
     Write-Host $line
-    Add-Content -Path $launcherLog -Value $line -Encoding UTF8
+    # Retried, and never fatal: with ErrorActionPreference Stop, a log file held for a moment (an
+    # indexer or a reader; seen with cpu-load.csv on 2026-11-11) would otherwise crash the launcher and
+    # leave its JVM unsupervised.
+    for ($try = 0; $try -lt 10; $try++) {
+        try { Add-Content -Path $launcherLog -Value $line -Encoding UTF8 -ErrorAction Stop; return }
+        catch { Start-Sleep -Milliseconds 200 }
+    }
+    Write-Host "(could not write the line above to $launcherLog)"
 }
 
 # Starts a process through WMI, so it is not a child of this terminal/session, and with no window:
