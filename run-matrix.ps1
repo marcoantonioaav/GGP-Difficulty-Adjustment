@@ -314,7 +314,14 @@ function Start-LoadSampler {
     $sampler = Join-Path $PSScriptRoot "sample-cpu-load.ps1"
     $r = Start-Detached "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$sampler`""
     if ($r.ReturnValue -ne 0) { Log "Could not start the CPU load sampler (WMI code $($r.ReturnValue))"; return }
-    (Get-Process -Id $r.ProcessId).ProcessorAffinity = [IntPtr][long]0xC0
+    # Not fatal if this fails (e.g. the sampler already exited): the launcher checks the sampler every
+    # minute and starts it again. One still running unpinned is stopped, never left on the game cores.
+    try { (Get-Process -Id $r.ProcessId -ErrorAction Stop).ProcessorAffinity = [IntPtr][long]0xC0 }
+    catch {
+        Log "Could not pin the CPU load sampler PID $($r.ProcessId) ($($_.Exception.Message)); stopping it if it runs."
+        Stop-Process -Id $r.ProcessId -Force -ErrorAction SilentlyContinue
+        return
+    }
     Log "CPU load sampler started: PID $($r.ProcessId), CPUs 0xC0, log $loadLog"
 }
 Start-LoadSampler
@@ -423,8 +430,22 @@ while ($true) {
         # Windows PowerShell 5.1 loses a Start-Process -PassThru exit code unless the handle is read while
         # the process runs (seen 2026-11-14: a graceful stop's code 4 read as empty and taken for a crash).
         $null = $p.Handle
-        $p.PriorityClass = $Priority
-        if ($Affinity -ne 0) { $p.ProcessorAffinity = [IntPtr]$Affinity }
+        # A JVM that exits at once (bad argument, no memory) makes these throw; under ErrorActionPreference
+        # Stop that ended the launcher and lost the JVM's exit code (pitfall 2026-11-15). An exited JVM goes
+        # on to the normal exit-code handling below; one that runs but cannot be configured is stopped
+        # (it must not run unpinned or at the wrong priority) and handled as a failed start.
+        try {
+            $p.PriorityClass = $Priority
+            if ($Affinity -ne 0) { $p.ProcessorAffinity = [IntPtr]$Affinity }
+        } catch {
+            if ($p.HasExited) {
+                Log "JVM PID $($p.Id) exited before it could be configured (exit code $($p.ExitCode))."
+            } else {
+                Log "Could not set JVM PID $($p.Id)'s priority/affinity ($($_.Exception.Message)); stopping it."
+                Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+                $null = $p.WaitForExit(10000)
+            }
+        }
         Wait-JvmGrown $p
     } finally {
         if ($lock) { $lock.Dispose() }
