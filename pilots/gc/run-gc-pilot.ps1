@@ -15,7 +15,9 @@ param(
     # free, and is killed if free memory falls below it.
     [int]$FloorMb = 2500,
     # Run only these labels, in this order (default: all).
-    [string]$Labels = ""
+    [string]$Labels = "",
+    # Results file in build\pilot-gc (round 2 added columns, so it has its own file).
+    [string]$CsvName = "gc-pilot.csv"
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -28,7 +30,7 @@ $pauseFlag = "D:\Projetos\Session Management\paused.flag"
 $work = Join-Path $root "build\pilot-gc"
 $classes = Join-Path $work "classes"
 $line = Join-Path $work "line-go.txt"
-$csv = Join-Path $work "gc-pilot.csv"
+$csv = Join-Path $work $CsvName
 $libs = "lib\Ludii-1.3.2.jar;lib\commons-math3-3.6.1.jar"
 
 # label, heap, extra JVM flags. "line" records the line; the rest replay it.
@@ -38,7 +40,16 @@ $runs = @(
     @{ Label = "g1-1536";    Heap = "1536m"; Extra = @() },
     @{ Label = "g1-1024";    Heap = "1024m"; Extra = @() },
     @{ Label = "g1-768-ihop65"; Heap = "768m"; Extra = @("-XX:-G1UseAdaptiveIHOP", "-XX:InitiatingHeapOccupancyPercent=65") },
-    @{ Label = "g1-768-again"; Heap = "768m"; Extra = @() }
+    @{ Label = "g1-768-again"; Heap = "768m"; Extra = @() },
+    # Round 2 (2026-11-16): collect at the move boundary, but only when the old generation is above a
+    # fraction of the heap; G1's own cycle (fixed IHOP 80) is only the fallback. "tenure1" promotes the
+    # tree under construction after one young GC, so it is copied once and then left for the move-boundary
+    # collection; "conc" makes that collection a concurrent cycle instead of a full one.
+    @{ Label = "ref2-ihop65"; Heap = "768m"; Extra = @("-XX:-G1UseAdaptiveIHOP", "-XX:InitiatingHeapOccupancyPercent=65") },
+    @{ Label = "move-gc50"; Heap = "768m"; Extra = @("-XX:-G1UseAdaptiveIHOP", "-XX:InitiatingHeapOccupancyPercent=80"); Pilot = @("--collect-above", "0.50") },
+    @{ Label = "move-gc50-tenure1"; Heap = "768m"; Extra = @("-XX:-G1UseAdaptiveIHOP", "-XX:InitiatingHeapOccupancyPercent=80", "-XX:MaxTenuringThreshold=1"); Pilot = @("--collect-above", "0.50") },
+    @{ Label = "move-gc35-tenure1"; Heap = "768m"; Extra = @("-XX:-G1UseAdaptiveIHOP", "-XX:InitiatingHeapOccupancyPercent=80", "-XX:MaxTenuringThreshold=1"); Pilot = @("--collect-above", "0.35") },
+    @{ Label = "move-gc50-tenure1-conc"; Heap = "768m"; Extra = @("-XX:-G1UseAdaptiveIHOP", "-XX:InitiatingHeapOccupancyPercent=80", "-XX:MaxTenuringThreshold=1", "-XX:+ExplicitGCInvokesConcurrent"); Pilot = @("--collect-above", "0.50") }
 )
 
 if ($Labels) {
@@ -74,6 +85,7 @@ foreach ($r in $runs) {
         "-XX:ParallelGCThreads=2", "-XX:ConcGCThreads=1", "-XX:CICompilerCount=2", "-XX:+ExitOnOutOfMemoryError") +
         $r.Extra + @("-Xlog:gc:file=${gcLog}:time,uptime", "-Dfile.encoding=UTF-8", "-cp", "$classes;$libs", "main.GcPilot",
         "--label", $r.Label, "--line", $line, "--plies", "$Plies", "--out", $csv, "--game", "Go.lud")
+    if ($r.Pilot) { $jvmArgs += $r.Pilot }
     Log "start $($r.Label): heap $($r.Heap) $($r.Extra -join ' ') ($free MB free)"
     $p = Start-Process "$jdk\java.exe" -ArgumentList $jvmArgs -NoNewWindow -PassThru `
         -RedirectStandardOutput (Join-Path $work "$($r.Label).out.log") -RedirectStandardError (Join-Path $work "$($r.Label).err.log")

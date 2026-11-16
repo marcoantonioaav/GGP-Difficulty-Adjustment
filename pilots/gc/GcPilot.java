@@ -51,6 +51,7 @@ public final class GcPilot
         Path out = Paths.get("gc-pilot.csv");
         int plies = 60;
         double thinking = 5.0;
+        double collectAbove = -1.0;
         for (int i = 0; i < args.length; ++i)
         {
             switch (args[i])
@@ -61,6 +62,7 @@ public final class GcPilot
             case "--out": out = Paths.get(args[++i]); break;
             case "--plies": plies = Integer.parseInt(args[++i]); break;
             case "--thinking": thinking = Double.parseDouble(args[++i]); break;
+            case "--collect-above": collectAbove = Double.parseDouble(args[++i]); break;
             default: throw new IllegalArgumentException("unknown argument " + args[i]);
             }
         }
@@ -78,13 +80,14 @@ public final class GcPilot
         {
             if (!existed)
                 csv.println("label,game,ply,iterations,search_cpu_ms,search_wall_ms,process_cpu_ms,starved,"
-                    + "old_gen_after_gc_mb,max_heap_mb,epoch_ms");
-            play(label, gameName, plies, thinking, replay ? recorded : null, line, csv);
+                    + "old_gen_after_gc_mb,max_heap_mb,epoch_ms,move_gc_cpu_ms,move_gc_wall_ms");
+            play(label, gameName, plies, thinking, collectAbove, replay ? recorded : null, line, csv);
         }
     }
 
     private static void play(final String label, final String gameName, final int plies, final double thinking,
-        final List<Integer> recorded, final BufferedWriter line, final PrintWriter csv) throws Exception
+        final double collectAbove, final List<Integer> recorded, final BufferedWriter line, final PrintWriter csv)
+        throws Exception
     {
         final Game game = MatchPlayer.loadGame(gameName);
         final BetaStochasticUCT starter = new BetaStochasticUCT(984.375f, 15.625f);
@@ -121,10 +124,25 @@ public final class GcPilot
                     line.newLine();
                     line.flush();
                 }
-                csv.println(String.format(Locale.ROOT, "%s,%s,%d,%d,%.0f,%.0f,%.0f,%b,%d,%d,%d",
+                // Collect at the move boundary, where the subtrees not reused have just become garbage,
+                // but only when the old generation holds enough to be worth a collection (its cost
+                // depends mostly on the live data, so rarer collections spread it over more moves).
+                // Outside the search: costs wall time and non-search CPU, both recorded here.
+                double moveGcCpuMs = -1.0;
+                double moveGcWallMs = -1.0;
+                if (collectAbove > 0.0 && oldGenUsedBytes() > collectAbove * Runtime.getRuntime().maxMemory())
+                {
+                    final long cpu0 = os.getProcessCpuTime();
+                    final long wall0 = System.nanoTime();
+                    System.gc();
+                    moveGcWallMs = (System.nanoTime() - wall0) / 1e6;
+                    moveGcCpuMs = (os.getProcessCpuTime() - cpu0) / 1e6;
+                }
+                csv.println(String.format(Locale.ROOT, "%s,%s,%d,%d,%.0f,%.0f,%.0f,%b,%d,%d,%d,%.0f,%.0f",
                     label, gameName, ply, mover.lastSearchEffort(), mover.lastSearchCpuNanos() / 1e6,
                     mover.lastSearchWallNanos() / 1e6, processCpu / 1e6, mover.lastSearchStarved(),
-                    oldGenAfterGcMb(), Runtime.getRuntime().maxMemory() >> 20, System.currentTimeMillis()));
+                    oldGenAfterGcMb(), Runtime.getRuntime().maxMemory() >> 20, System.currentTimeMillis(),
+                    moveGcCpuMs, moveGcWallMs));
             }
         }
         finally
@@ -154,6 +172,15 @@ public final class GcPilot
                 return i;
         }
         return -1;
+    }
+
+    /** Old generation in use now, in bytes (0 if the pool is not found). */
+    private static long oldGenUsedBytes()
+    {
+        for (final MemoryPoolMXBean pool : ManagementFactory.getMemoryPoolMXBeans())
+            if (pool.getName().contains("Old Gen"))
+                return pool.getUsage().getUsed();
+        return 0L;
     }
 
     /** Old generation in use right after the last collection (MB), or -1. */
