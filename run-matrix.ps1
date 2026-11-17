@@ -372,6 +372,20 @@ $jvmPeakMb = $heapMb + 350
 function Get-FreeMb {
     try { return [int](Get-Counter '\Memory\Available MBytes' -ErrorAction Stop).CounterSamples[0].CookedValue } catch { return 0 }
 }
+# Pitfall 2026-11-17, "Spacing doesn't cover a job that has shrunk since its peak": a running JVM whose
+# working set is below its peak (e.g. trimmed by Windows) makes free RAM look larger than it is. Returns
+# the sum over every running matrix JVM (all instances) of max(0, its peak - its working set), with its
+# peak taken the same way as this launcher's own (-Xmx + 350 MB non-heap).
+function Get-RunningShortfallMb {
+    $total = 0
+    foreach ($jvm in @(Get-CimInstance Win32_Process -Filter "Name like 'java%.exe'" |
+            Where-Object { $_.CommandLine -match 'main\.ExperimentMatrix' -and $_.CommandLine -notmatch '--status|--report' })) {
+        if ($jvm.CommandLine -notmatch '-Xmx(\d+)([mMgG])') { continue }
+        $peakMb = [int]$matches[1] * $(if ($matches[2] -match '[gG]') { 1024 } else { 1 }) + 350
+        $total += [Math]::Max(0, $peakMb - [int]($jvm.WorkingSetSize / 1MB))
+    }
+    return $total
+}
 function Enter-LaunchLock {
     while ($true) {
         try { return [IO.File]::Open($launchLock, 'OpenOrCreate', 'ReadWrite', 'None') } catch { Start-Sleep -Seconds 2 }
@@ -413,9 +427,10 @@ while ($true) {
         # The machine-wide pause may have begun since the check at the top of this loop: back to waiting.
         if (Test-Path $pauseAllFlag) { continue }
         $free = Get-FreeMb
-        if ($free -lt $jvmPeakMb + $launchHeadroomMb) {
+        $shortfall = Get-RunningShortfallMb
+        if ($free -lt $jvmPeakMb + $launchHeadroomMb + $shortfall) {
             if (-not $waitingForMemory) {
-                Log "Waiting for memory: $free MB free, need $($jvmPeakMb + $launchHeadroomMb) (JVM peak ~$jvmPeakMb + $launchHeadroomMb headroom)."
+                Log "Waiting for memory: $free MB free, need $($jvmPeakMb + $launchHeadroomMb + $shortfall) (JVM peak ~$jvmPeakMb + $launchHeadroomMb headroom + $shortfall MB running matrix JVMs are below their peaks)."
                 $waitingForMemory = $true
             }
             $lock.Dispose(); $lock = $null
