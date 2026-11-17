@@ -17,7 +17,11 @@ param(
     # Run only these labels, in this order (default: all).
     [string]$Labels = "",
     # Results file in build\pilot-gc (round 2 added columns, so it has its own file).
-    [string]$CsvName = "gc-pilot.csv"
+    [string]$CsvName = "gc-pilot.csv",
+    # Round 3 (2026-11-17): the agent and game to play. Other than UCT Go, labels and GC logs get an
+    # "<agent>-<game>-" prefix and the line its own file, so runs of different games never collide.
+    [ValidateSet("UCT", "MINIMAX")][string]$Agent = "UCT",
+    [string]$Game = "Go.lud"
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -29,7 +33,9 @@ $jdk = "C:\Program Files\Java\jdk-17.0.1\bin"
 $pauseFlag = "D:\Projetos\Session Management\paused.flag"
 $work = Join-Path $root "build\pilot-gc"
 $classes = Join-Path $work "classes"
-$line = Join-Path $work "line-go.txt"
+$isUctGo = $Agent -eq "UCT" -and $Game -eq "Go.lud"
+$tag = if ($isUctGo) { "" } else { "$($Agent.ToLower())-$(($Game -replace '\.lud$', '' -replace '[^A-Za-z0-9]+', '-').ToLower())-" }
+$line = Join-Path $work $(if ($isUctGo) { "line-go.txt" } else { "line-${tag}txt" })
 $csv = Join-Path $work $CsvName
 $libs = "lib\Ludii-1.3.2.jar;lib\commons-math3-3.6.1.jar"
 
@@ -49,7 +55,11 @@ $runs = @(
     @{ Label = "move-gc50"; Heap = "768m"; Extra = @("-XX:-G1UseAdaptiveIHOP", "-XX:InitiatingHeapOccupancyPercent=80"); Pilot = @("--collect-above", "0.50") },
     @{ Label = "move-gc50-tenure1"; Heap = "768m"; Extra = @("-XX:-G1UseAdaptiveIHOP", "-XX:InitiatingHeapOccupancyPercent=80", "-XX:MaxTenuringThreshold=1"); Pilot = @("--collect-above", "0.50") },
     @{ Label = "move-gc35-tenure1"; Heap = "768m"; Extra = @("-XX:-G1UseAdaptiveIHOP", "-XX:InitiatingHeapOccupancyPercent=80", "-XX:MaxTenuringThreshold=1"); Pilot = @("--collect-above", "0.35") },
-    @{ Label = "move-gc50-tenure1-conc"; Heap = "768m"; Extra = @("-XX:-G1UseAdaptiveIHOP", "-XX:InitiatingHeapOccupancyPercent=80", "-XX:MaxTenuringThreshold=1", "-XX:+ExplicitGCInvokesConcurrent"); Pilot = @("--collect-above", "0.50") }
+    @{ Label = "move-gc50-tenure1-conc"; Heap = "768m"; Extra = @("-XX:-G1UseAdaptiveIHOP", "-XX:InitiatingHeapOccupancyPercent=80", "-XX:MaxTenuringThreshold=1", "-XX:+ExplicitGCInvokesConcurrent"); Pilot = @("--collect-above", "0.50") },
+    # Round 3 (2026-11-17): round 2's winner against the matrix's current settings, on other searches
+    # (tenuring is JVM-wide, so it would apply to every game in the matrix JVM).
+    @{ Label = "r3-current"; Heap = "768m"; Extra = @() },
+    @{ Label = "r3-candidate"; Heap = "768m"; Extra = @("-XX:-G1UseAdaptiveIHOP", "-XX:InitiatingHeapOccupancyPercent=80", "-XX:MaxTenuringThreshold=1"); Pilot = @("--collect-above", "0.50") }
 )
 
 if ($Labels) {
@@ -80,15 +90,16 @@ foreach ($r in $runs) {
     $free = FreeMb
     $need = (HeapMb $r.Heap) + 350 + $FloorMb
     if ($free -lt $need) { Log "only $free MB free (need $need for $($r.Label)); stopping before it."; exit 2 }
-    $gcLog = "build/pilot-gc/gc-$($r.Label).log"
+    $runLabel = "$tag$($r.Label)"
+    $gcLog = "build/pilot-gc/gc-$runLabel.log"
     $jvmArgs = @("-Xms$($r.Heap)", "-Xmx$($r.Heap)", "-XX:+AlwaysPreTouch", "-XX:+UseG1GC",
         "-XX:ParallelGCThreads=2", "-XX:ConcGCThreads=1", "-XX:CICompilerCount=2", "-XX:+ExitOnOutOfMemoryError") +
         $r.Extra + @("-Xlog:gc:file=${gcLog}:time,uptime", "-Dfile.encoding=UTF-8", "-cp", "$classes;$libs", "main.GcPilot",
-        "--label", $r.Label, "--line", $line, "--plies", "$Plies", "--out", $csv, "--game", "Go.lud")
+        "--label", $runLabel, "--line", $line, "--plies", "$Plies", "--out", $csv, "--agent", $Agent, "--game", "`"$Game`"")
     if ($r.Pilot) { $jvmArgs += $r.Pilot }
-    Log "start $($r.Label): heap $($r.Heap) $($r.Extra -join ' ') ($free MB free)"
+    Log "start ${runLabel}: heap $($r.Heap) $($r.Extra -join ' ') ($free MB free)"
     $p = Start-Process "$jdk\java.exe" -ArgumentList $jvmArgs -NoNewWindow -PassThru `
-        -RedirectStandardOutput (Join-Path $work "$($r.Label).out.log") -RedirectStandardError (Join-Path $work "$($r.Label).err.log")
+        -RedirectStandardOutput (Join-Path $work "$runLabel.out.log") -RedirectStandardError (Join-Path $work "$runLabel.err.log")
     $null = $p.Handle
     while (-not $p.WaitForExit(5000)) {
         if (Test-Path $pauseFlag) { Stop-Process -Id $p.Id -Force; Log "paused.flag appeared: killed $($r.Label) (its rows are partial)."; exit 2 }
