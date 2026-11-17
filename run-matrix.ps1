@@ -360,12 +360,13 @@ function Wait-WhilePausedAll {
 }
 
 # Launch gate (pitfall 2026-11-15, "A RAM gate passes while a job you just started is still growing"):
-# a JVM starts only with its peak (fixed, pre-touched heap + ~350 MB non-heap) plus 1.5 GB physical
+# a JVM starts only with its peak (fixed, pre-touched heap + ~350 MB non-heap) plus 2.5 GB physical
 # memory free, read inside a lock shared by every instance's launcher (build\logs\launch.lock). The lock
 # is held until the new JVM has pre-touched its heap (or 60 s), so a second launcher (resume.ps1 starts
 # instances back to back) sees the first JVM's real size. An OS file lock: released if the holder dies.
 $launchLock = Join-Path $logDir "launch.lock"
-$launchHeadroomMb = 1500
+# 2.5 GB must stay free while the JVM runs (policy.md, 2026-11-17: a floor, not a start threshold).
+$launchHeadroomMb = 2500
 $heapMb = if ($Heap -match '^(\d+)[mM]$') { [int]$matches[1] } elseif ($Heap -match '^(\d+)[gG]$') { 1024 * [int]$matches[1] } else { throw "Heap '$Heap' is not <n>m or <n>g" }
 $jvmPeakMb = $heapMb + 350
 function Get-FreeMb {
