@@ -74,6 +74,7 @@ if ($Labels) {
 function HeapMb([string]$heap) { if ($heap -match '^(\d+)m$') { [int]$matches[1] } elseif ($heap -match '^(\d+)g$') { 1024 * [int]$matches[1] } else { throw "heap $heap" } }
 function Log([string]$m) { $l = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $m"; Write-Host $l; Add-Content (Join-Path $work "runner.log") $l }
 function FreeMb { [int](Get-Counter '\Memory\Available MBytes').CounterSamples[0].CookedValue }
+. (Join-Path $root "experiment-launch.ps1")   # Global\ExperimentLaunch mutex and Wait-ProcessGrown
 
 New-Item -ItemType Directory -Force $work | Out-Null
 if (Test-Path $pauseFlag) { Log "paused.flag exists; not starting."; exit 1 }
@@ -89,17 +90,23 @@ foreach ($r in $runs) {
     if ($r.Label -ne "line" -and -not (Test-Path $line)) { Log "no recorded line; stopping."; exit 1 }
     if ($r.Label -eq "line" -and (Test-Path $line)) { Log "line exists; skipping the line run."; continue }
     if (Test-Path $pauseFlag) { Log "paused.flag appeared; stopping before $($r.Label)."; exit 2 }
-    # Other jobs may take the memory between runs: wait for it (up to -WaitMinutes), then give up.
+    # Other jobs may take the memory between runs: wait for it (up to -WaitMinutes), then give up. The free-RAM
+    # read and the start happen under the machine-wide launch mutex (released while sleeping), held until
+    # the new JVM has grown.
     $need = (HeapMb $r.Heap) + 350 + $FloorMb
     $waitUntil = (Get-Date).AddMinutes($WaitMinutes)
-    $free = FreeMb
-    if ($free -lt $need) { Log "only $free MB free (need $need for $($r.Label)); waiting up to $WaitMinutes min." }
-    while ($free -lt $need -and (Get-Date) -lt $waitUntil) {
-        if (Test-Path $pauseFlag) { Log "paused.flag appeared while waiting for memory; stopping."; exit 2 }
-        Start-Sleep -Seconds 30
+    $waitLogged = $false
+    while ($true) {
+        if (Test-Path $pauseFlag) { Log "paused.flag appeared before $($r.Label); stopping."; exit 2 }
+        $launchMutex = Enter-ExperimentLaunch { Test-Path $pauseFlag }
+        if ($null -eq $launchMutex) { continue }
         $free = FreeMb
+        if ($free -ge $need) { break }
+        Exit-ExperimentLaunch $launchMutex
+        if ((Get-Date) -ge $waitUntil) { Log "still only $free MB free (need $need for $($r.Label)); stopping before it."; exit 2 }
+        if (-not $waitLogged) { Log "only $free MB free (need $need for $($r.Label)); waiting up to $WaitMinutes min."; $waitLogged = $true }
+        Start-Sleep -Seconds 30
     }
-    if ($free -lt $need) { Log "still only $free MB free (need $need for $($r.Label)); stopping before it."; exit 2 }
     $runLabel = "$tag$($r.Label)"
     $gcLog = "build/pilot-gc/gc-$runLabel.log"
     $jvmArgs = @("-Xms$($r.Heap)", "-Xmx$($r.Heap)", "-XX:+AlwaysPreTouch", "-XX:+UseG1GC",
@@ -107,10 +114,15 @@ foreach ($r in $runs) {
         $r.Extra + @("-Xlog:gc:file=${gcLog}:time,uptime", "-Dfile.encoding=UTF-8", "-cp", "$classes;$libs", "main.GcPilot",
         "--label", $runLabel, "--line", $line, "--plies", "$Plies", "--out", $csv, "--agent", $Agent, "--game", "`"$Game`"")
     if ($r.Pilot) { $jvmArgs += $r.Pilot }
-    Log "start ${runLabel}: heap $($r.Heap) $($r.Extra -join ' ') ($free MB free)"
-    $p = Start-Process "$jdk\java.exe" -ArgumentList $jvmArgs -NoNewWindow -PassThru `
-        -RedirectStandardOutput (Join-Path $work "$runLabel.out.log") -RedirectStandardError (Join-Path $work "$runLabel.err.log")
-    $null = $p.Handle
+    try {
+        Log "start ${runLabel}: heap $($r.Heap) $($r.Extra -join ' ') ($free MB free)"
+        $p = Start-Process "$jdk\java.exe" -ArgumentList $jvmArgs -NoNewWindow -PassThru `
+            -RedirectStandardOutput (Join-Path $work "$runLabel.out.log") -RedirectStandardError (Join-Path $work "$runLabel.err.log")
+        $null = $p.Handle
+        Wait-ProcessGrown $p ([long](0.9 * (HeapMb $r.Heap) * 1MB))
+    } finally {
+        Exit-ExperimentLaunch $launchMutex
+    }
     while (-not $p.WaitForExit(5000)) {
         if (Test-Path $pauseFlag) { Stop-Process -Id $p.Id -Force; Log "paused.flag appeared: killed $($r.Label) (its rows are partial)."; exit 2 }
         $free = FreeMb
