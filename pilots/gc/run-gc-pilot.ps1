@@ -21,7 +21,9 @@ param(
     # Round 3 (2026-11-17): the agent and game to play. Other than UCT Go, labels and GC logs get an
     # "<agent>-<game>-" prefix and the line its own file, so runs of different games never collide.
     [ValidateSet("UCT", "MINIMAX")][string]$Agent = "UCT",
-    [string]$Game = "Go.lud"
+    [string]$Game = "Go.lud",
+    # How long to wait before a run for the memory it needs (other jobs may take it between runs).
+    [int]$WaitMinutes = 20
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -87,9 +89,17 @@ foreach ($r in $runs) {
     if ($r.Label -ne "line" -and -not (Test-Path $line)) { Log "no recorded line; stopping."; exit 1 }
     if ($r.Label -eq "line" -and (Test-Path $line)) { Log "line exists; skipping the line run."; continue }
     if (Test-Path $pauseFlag) { Log "paused.flag appeared; stopping before $($r.Label)."; exit 2 }
-    $free = FreeMb
+    # Other jobs may take the memory between runs: wait for it (up to -WaitMinutes), then give up.
     $need = (HeapMb $r.Heap) + 350 + $FloorMb
-    if ($free -lt $need) { Log "only $free MB free (need $need for $($r.Label)); stopping before it."; exit 2 }
+    $waitUntil = (Get-Date).AddMinutes($WaitMinutes)
+    $free = FreeMb
+    if ($free -lt $need) { Log "only $free MB free (need $need for $($r.Label)); waiting up to $WaitMinutes min." }
+    while ($free -lt $need -and (Get-Date) -lt $waitUntil) {
+        if (Test-Path $pauseFlag) { Log "paused.flag appeared while waiting for memory; stopping."; exit 2 }
+        Start-Sleep -Seconds 30
+        $free = FreeMb
+    }
+    if ($free -lt $need) { Log "still only $free MB free (need $need for $($r.Label)); stopping before it."; exit 2 }
     $runLabel = "$tag$($r.Label)"
     $gcLog = "build/pilot-gc/gc-$runLabel.log"
     $jvmArgs = @("-Xms$($r.Heap)", "-Xmx$($r.Heap)", "-XX:+AlwaysPreTouch", "-XX:+UseG1GC",
