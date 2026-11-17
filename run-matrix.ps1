@@ -391,15 +391,9 @@ function Enter-LaunchLock {
         try { return [IO.File]::Open($launchLock, 'OpenOrCreate', 'ReadWrite', 'None') } catch { Start-Sleep -Seconds 2 }
     }
 }
-# Waits (inside the lock) until the new JVM's resident size reaches ~90% of its heap, i.e. pre-touch done.
-function Wait-JvmGrown($process) {
-    $deadline = (Get-Date).AddSeconds(60)
-    while ((Get-Date) -lt $deadline -and -not $process.HasExited) {
-        $process.Refresh()
-        if ($process.WorkingSet64 -ge 0.9 * $heapMb * 1MB) { return }
-        Start-Sleep -Seconds 1
-    }
-}
+# Machine-wide: the Global\ExperimentLaunch mutex, held with launch.lock from the free-RAM read until the new
+# JVM has grown (Wait-ProcessGrown: ~90% of its heap pre-touched and no longer rising, at most 60 s).
+. (Join-Path $PSScriptRoot "experiment-launch.ps1")
 
 $restarts = 0
 $waitingForMemory = $false
@@ -423,9 +417,12 @@ while ($true) {
         break
     }
     $lock = Enter-LaunchLock
+    $launchMutex = $null
     try {
         # The machine-wide pause may have begun since the check at the top of this loop: back to waiting.
         if (Test-Path $pauseAllFlag) { continue }
+        $launchMutex = Enter-ExperimentLaunch { (Test-Path $pauseAllFlag) -or (Test-Path $stopFile) }
+        if ($null -eq $launchMutex) { continue }   # pause or stop while waiting: handled at the top of the loop
         $free = Get-FreeMb
         $shortfall = Get-RunningShortfallMb
         if ($free -lt $jvmPeakMb + $launchHeadroomMb + $shortfall) {
@@ -433,6 +430,7 @@ while ($true) {
                 Log "Waiting for memory: $free MB free, need $($jvmPeakMb + $launchHeadroomMb + $shortfall) (JVM peak ~$jvmPeakMb + $launchHeadroomMb headroom + $shortfall MB running matrix JVMs are below their peaks)."
                 $waitingForMemory = $true
             }
+            Exit-ExperimentLaunch $launchMutex; $launchMutex = $null
             $lock.Dispose(); $lock = $null
             Start-Sleep -Seconds 30
             continue
@@ -463,12 +461,13 @@ while ($true) {
                 $null = $p.WaitForExit(10000)
             }
         }
-        Wait-JvmGrown $p
+        Wait-ProcessGrown $p ([long](0.9 * $heapMb * 1MB))
         # Off the game's CPU once its JVM runs: the launcher's per-minute checks (process queries, log
         # writes) must not run beside the timed game. CCX0 (0x3C), not core 0 (0x3) and not core 3
         # (0xC0, the sampler's); its next launch pins it to the instance's mask again first.
         if ($Affinity -ne 0) { [Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity = [IntPtr]$launcherHomeMask }
     } finally {
+        Exit-ExperimentLaunch $launchMutex
         if ($lock) { $lock.Dispose() }
     }
     $cpus = if ($Affinity -ne 0) { "0x{0:X}" -f $Affinity } else { "any" }
