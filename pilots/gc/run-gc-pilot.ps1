@@ -61,7 +61,10 @@ $runs = @(
     # Round 3 (2026-11-17): round 2's winner against the matrix's current settings, on other searches
     # (tenuring is JVM-wide, so it would apply to every game in the matrix JVM).
     @{ Label = "r3-current"; Heap = "768m"; Extra = @() },
-    @{ Label = "r3-candidate"; Heap = "768m"; Extra = @("-XX:-G1UseAdaptiveIHOP", "-XX:InitiatingHeapOccupancyPercent=80", "-XX:MaxTenuringThreshold=1"); Pilot = @("--collect-above", "0.50") }
+    @{ Label = "r3-candidate"; Heap = "768m"; Extra = @("-XX:-G1UseAdaptiveIHOP", "-XX:InitiatingHeapOccupancyPercent=80", "-XX:MaxTenuringThreshold=1"); Pilot = @("--collect-above", "0.50") },
+    # Repeats under their own labels, run in the reverse order, to tell a config effect from run-order drift.
+    @{ Label = "r3-candidate-b"; Heap = "768m"; Extra = @("-XX:-G1UseAdaptiveIHOP", "-XX:InitiatingHeapOccupancyPercent=80", "-XX:MaxTenuringThreshold=1"); Pilot = @("--collect-above", "0.50") },
+    @{ Label = "r3-current-b"; Heap = "768m"; Extra = @() }
 )
 
 if ($Labels) {
