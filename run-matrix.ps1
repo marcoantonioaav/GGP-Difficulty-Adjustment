@@ -345,6 +345,15 @@ $jvmOptions = @(
     "-Dfile.encoding=UTF-8", "-Dmatrix.instance=$instance", "-Dmatrix.codeDigest=$codeDigest",
     "-cp", $cp, "main.ExperimentMatrix"
 )
+# Main matrix only (user decision 2026-11-18, GC pilot rounds 1-3; see src\main\MoveBoundaryGc.java): promote
+# after one young GC, collect at the move boundary above 50% old gen, fixed IHOP 80 as G1's fallback. Not
+# for big-trees: its 1-1.5 GB live trees were not tested, and a full collection costs more there.
+if ($instance -eq "matrix") {
+    $gcIndex = [Array]::IndexOf($jvmOptions, "-XX:+UseG1GC")
+    $jvmOptions = @($jvmOptions[0..$gcIndex]) +
+        @("-XX:-G1UseAdaptiveIHOP", "-XX:InitiatingHeapOccupancyPercent=80", "-XX:MaxTenuringThreshold=1", "-Dmatrix.moveBoundaryGc=0.50") +
+        @($jvmOptions[($gcIndex + 1)..($jvmOptions.Count - 1)])
+}
 # Game names contain spaces: quoted for the java command line.
 $searchArgs = if ($Only) { @($Only -split ',' | ForEach-Object { "--only", "`"$($_.Trim())`"" }) } else { @("--defer-file", $deferFile) }
 

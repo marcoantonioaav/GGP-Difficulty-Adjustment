@@ -362,6 +362,7 @@ public final class MatchPlayer
                     if (ruleDraw != null)
                         break;
                 }
+                MoveBoundaryGc.afterMove();
             }
             final float meanEffort = effortMoves == 0 ? 0.0f : (float) ((double) effortSum / effortMoves);
 
