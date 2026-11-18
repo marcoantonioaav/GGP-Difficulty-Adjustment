@@ -395,6 +395,43 @@ function Enter-LaunchLock {
 # JVM has grown (Wait-ProcessGrown: ~90% of its heap pre-touched and no longer rising, at most 60 s).
 . (Join-Path $PSScriptRoot "experiment-launch.ps1")
 
+# Runtime memory guard (pitfall 2026-11-18, "A default peak for undeclared jobs lets a big job through": a
+# launch gate cannot stop a job that outgrows its declaration, so every launcher also guards at run time).
+# While the JVM runs: if free RAM stays under $guardFreeMb for $guardSeconds, stop it gracefully, as -Stop
+# does (Minimax games in progress saved, UCT ones dropped); kill it if it has not stopped after
+# $gracefulStopSeconds. Either way the launcher then writes <instance>.paused and exits: nothing restarts
+# until someone starts it again. Also restarts the load sampler if it died (without it every game counts
+# as unknown load and is replayed). Returns $true if the guard stopped the JVM.
+$guardFreeMb = 1500
+$guardSeconds = 15
+function Wait-JvmWithMemoryGuard($process) {
+    $lowSince = $null
+    $killAt = $null
+    $samplerCheckedAt = Get-Date
+    while (-not $process.WaitForExit(5000)) {
+        if (((Get-Date) - $samplerCheckedAt).TotalSeconds -ge 60) { Start-LoadSampler; $samplerCheckedAt = Get-Date }
+        if ($killAt) {
+            if ((Get-Date) -ge $killAt) {
+                Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+                $null = $process.WaitForExit(10000)
+            }
+            continue
+        }
+        $free = Get-FreeMb   # 0 = the counter could not be read: no evidence either way
+        if ($free -gt 0 -and $free -lt $guardFreeMb) {
+            if ($null -eq $lowSince) { $lowSince = Get-Date }
+            elseif (((Get-Date) - $lowSince).TotalSeconds -ge $guardSeconds) {
+                Log "Memory guard: free RAM under $guardFreeMb MB for $guardSeconds s ($free MB now); stopping the JVM gracefully (up to $gracefulStopSeconds s)."
+                Request-Stop
+                $killAt = (Get-Date).AddSeconds($gracefulStopSeconds)
+            }
+        } elseif ($free -gt 0) {
+            $lowSince = $null
+        }
+    }
+    return ($null -ne $killAt)
+}
+
 $restarts = 0
 $waitingForMemory = $false
 while ($true) {
@@ -472,8 +509,12 @@ while ($true) {
     }
     $cpus = if ($Affinity -ne 0) { "0x{0:X}" -f $Affinity } else { "any" }
     Log "JVM PID $($p.Id) started: $Workers workers, heap $Heap, priority $Priority, CPUs $cpus, stdout $out"
-    # Restart the load sampler if it died: without it every game counts as unknown load and is replayed.
-    while (-not $p.WaitForExit(60000)) { Start-LoadSampler }
+    $guardStopped = Wait-JvmWithMemoryGuard $p
+    if ($guardStopped -and $p.ExitCode -ne 4) {
+        Log "FORCED stop by the memory guard: the JVM did not stop within $gracefulStopSeconds s and was killed (exit code $($p.ExitCode)). Lost: its games in progress."
+        Set-Content -Path $pausedFile -Value "stopped by the memory guard $(Get-Date -Format s)" -Encoding UTF8
+        break
+    }
     if ($p.ExitCode -eq 0) {
         Log "All searches finished."
         Set-Content -Path $doneFile -Value "finished $(Get-Date -Format s)" -Encoding UTF8
