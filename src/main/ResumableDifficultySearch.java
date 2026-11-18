@@ -1196,7 +1196,7 @@ public final class ResumableDifficultySearch implements AutoCloseable
             {
                 try
                 {
-                    warmUp(game, continued.game, starterConfig);
+                    warmUp(game, MatchPlayer.replay(game, continued.game), starterConfig);
                     log("Resuming a suspended game at ply " + (continued.game.steps() + 1)
                         + " | starter=" + describeAgent(starterConfig) + " | follower=" + describeAgent(followerConfig));
                     return playGame(game, starterConfig, followerConfig, continued.game);
@@ -1205,6 +1205,11 @@ public final class ResumableDifficultySearch implements AutoCloseable
                 {
                     log("Could not resume a suspended game (" + e.getMessage() + "); playing it from the start.");
                 }
+            }
+            if (!warmedUp.get())
+            {
+                warmUp(game, startPosition(game), starterConfig);
+                log("Warmed up the JIT (" + WARM_UP_SEARCHES + " throwaway searches) before this search's first game in this JVM.");
             }
             return playGame(game, starterConfig, followerConfig, null);
         }
@@ -1233,22 +1238,26 @@ public final class ResumableDifficultySearch implements AutoCloseable
     /** Digest of the source this JVM was compiled from (run-matrix.ps1: -Dmatrix.codeDigest), or null. */
     private static final String CODE_DIGEST = System.getProperty("matrix.codeDigest");
 
-    /** Throwaway searches before a resumed game continues ({@link #warmUp}). */
+    /** Throwaway searches of a warm-up ({@link #warmUp}). */
     private static final int WARM_UP_SEARCHES = 3;
 
+    /** Set once this search has warmed up the JIT in this JVM (see {@link #warmUp}). */
+    private final java.util.concurrent.atomic.AtomicBoolean warmedUp = new java.util.concurrent.atomic.AtomicBoolean();
+
     /**
-     * A resumed game runs in a fresh JVM, whose first searches are slower until
-     * the JIT has compiled the search code: an unbroken game reaches that
-     * position with a warm JIT, and a new game takes its cold first moves in the
-     * opening. So before resuming, a throwaway agent of the same kind searches
-     * the saved position {@value #WARM_UP_SEARCHES} times with the normal budget
-     * (about 15 s); its moves are discarded.
-     *
-     * @throws MatchPlayer.ResumeMismatchException if the saved moves do not replay
+     * A fresh JVM's first searches are slower until the JIT has compiled the
+     * search code and this game's rules (on the one game CPU, the compiler
+     * threads also take wall time from the search; 2026-11-18: a first game's
+     * worst move got 0.25 of its wall time as search CPU, against ~0.95 warm).
+     * So before this search's first game in a JVM, and before every resumed
+     * game, a throwaway agent of the same kind searches the position (the
+     * start, or the saved one) {@value #WARM_UP_SEARCHES} times with the
+     * normal budget (about 15 s); its moves are discarded. Until 2026-11-18
+     * (user decision) only resumed games were warmed up.
      */
-    private void warmUp(final Game game, final PartialGame partial, final BetaConfig config)
+    private void warmUp(final Game game, final Context position, final BetaConfig config)
     {
-        final Context position = MatchPlayer.replay(game, partial);
+        warmedUp.set(true);
         final AI agent = agentKind.createAgent(config, settings.minMaxNormalize);
         agent.initAI(game, position.state().mover());
         try
@@ -1260,6 +1269,14 @@ public final class ResumableDifficultySearch implements AutoCloseable
         {
             agent.closeAI();
         }
+    }
+
+    /** The game's initial position. */
+    private static Context startPosition(final Game game)
+    {
+        final Context context = new Context(game, new other.trial.Trial(game));
+        game.start(context);
+        return context;
     }
 
     private String describeAgent(final BetaConfig config)
