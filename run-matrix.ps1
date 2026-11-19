@@ -411,9 +411,19 @@ function Enter-LaunchLock {
 # $gracefulStopSeconds. Either way the launcher then writes <instance>.paused and exits: nothing restarts
 # until someone starts it again. Also restarts the load sampler if it died (without it every game counts
 # as unknown load and is replayed). Returns $true if the guard stopped the JVM.
+# Disk guard, the same way (pitfall 2026-11-19, the full-D: entry: a disk check in the launcher and at run
+# time): checkpoints and logs go to this project's drive, and a save that fails on a full disk loses the
+# game, so the JVM is stopped while a save still fits (one needs a few KB; the matrix writes ~50 MB a day).
 $guardFreeMb = 1500
 $guardSeconds = 15
-function Wait-JvmWithMemoryGuard($process) {
+$projectDrive = Split-Path -Qualifier $PSScriptRoot
+$diskStartMb = 2048   # launch gate
+$diskGuardMb = 1024   # runtime guard
+function Get-FreeDiskMb {
+    # -1 = could not be read: no evidence either way
+    try { return [long]([IO.DriveInfo]::new($projectDrive).AvailableFreeSpace / 1MB) } catch { return -1 }
+}
+function Wait-JvmWithGuards($process) {
     $lowSince = $null
     $killAt = $null
     $samplerCheckedAt = Get-Date
@@ -426,16 +436,24 @@ function Wait-JvmWithMemoryGuard($process) {
             }
             continue
         }
+        $reason = $null
+        $disk = Get-FreeDiskMb
+        if ($disk -ge 0 -and $disk -lt $diskGuardMb) {
+            $reason = "Disk guard: only $disk MB free on $projectDrive (under $diskGuardMb MB)"
+        }
         $free = Get-FreeMb   # 0 = the counter could not be read: no evidence either way
         if ($free -gt 0 -and $free -lt $guardFreeMb) {
             if ($null -eq $lowSince) { $lowSince = Get-Date }
             elseif (((Get-Date) - $lowSince).TotalSeconds -ge $guardSeconds) {
-                Log "Memory guard: free RAM under $guardFreeMb MB for $guardSeconds s ($free MB now); stopping the JVM gracefully (up to $gracefulStopSeconds s)."
-                Request-Stop
-                $killAt = (Get-Date).AddSeconds($gracefulStopSeconds)
+                $reason = "Memory guard: free RAM under $guardFreeMb MB for $guardSeconds s ($free MB now)"
             }
         } elseif ($free -gt 0) {
             $lowSince = $null
+        }
+        if ($reason) {
+            Log "${reason}; stopping the JVM gracefully (up to $gracefulStopSeconds s)."
+            Request-Stop
+            $killAt = (Get-Date).AddSeconds($gracefulStopSeconds)
         }
     }
     return ($null -ne $killAt)
@@ -443,6 +461,7 @@ function Wait-JvmWithMemoryGuard($process) {
 
 $restarts = 0
 $waitingForMemory = $false
+$waitingForDisk = $false
 while ($true) {
     Wait-WhilePausedAll
     $fileMask = Read-AffinityFile
@@ -469,6 +488,18 @@ while ($true) {
         if (Test-Path $pauseAllFlag) { continue }
         $launchMutex = Enter-ExperimentLaunch { (Test-Path $pauseAllFlag) -or (Test-Path $stopFile) }
         if ($null -eq $launchMutex) { continue }   # pause or stop while waiting: handled at the top of the loop
+        $disk = Get-FreeDiskMb
+        if ($disk -ge 0 -and $disk -lt $diskStartMb) {
+            if (-not $waitingForDisk) {
+                Log "Waiting for disk space: $disk MB free on $projectDrive, need $diskStartMb."
+                $waitingForDisk = $true
+            }
+            Exit-ExperimentLaunch $launchMutex; $launchMutex = $null
+            $lock.Dispose(); $lock = $null
+            Start-Sleep -Seconds 30
+            continue
+        }
+        if ($waitingForDisk) { Log "Disk space available ($disk MB free)."; $waitingForDisk = $false }
         $free = Get-FreeMb
         $shortfall = Get-RunningShortfallMb
         if ($free -lt $jvmPeakMb + $launchHeadroomMb + $shortfall) {
@@ -518,10 +549,10 @@ while ($true) {
     }
     $cpus = if ($Affinity -ne 0) { "0x{0:X}" -f $Affinity } else { "any" }
     Log "JVM PID $($p.Id) started: $Workers workers, heap $Heap, priority $Priority, CPUs $cpus, stdout $out"
-    $guardStopped = Wait-JvmWithMemoryGuard $p
+    $guardStopped = Wait-JvmWithGuards $p
     if ($guardStopped -and $p.ExitCode -ne 4) {
-        Log "FORCED stop by the memory guard: the JVM did not stop within $gracefulStopSeconds s and was killed (exit code $($p.ExitCode)). Lost: its games in progress."
-        Set-Content -Path $pausedFile -Value "stopped by the memory guard $(Get-Date -Format s)" -Encoding UTF8
+        Log "FORCED stop by a guard: the JVM did not stop within $gracefulStopSeconds s and was killed (exit code $($p.ExitCode)). Lost: its games in progress."
+        Set-Content -Path $pausedFile -Value "stopped by a guard $(Get-Date -Format s)" -Encoding UTF8
         break
     }
     if ($p.ExitCode -eq 0) {
