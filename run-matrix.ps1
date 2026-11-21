@@ -387,10 +387,13 @@ function Get-FreeMb {
 # max(declared, own peak so far): declared as for this launcher's own (-Xmx + 350 MB non-heap), so a young
 # JVM still growing reserves its full growth (pitfall 2026-11-21, "A reserve computed only from observed
 # peaks is ~0 for a job that is still growing"); its own peak so far covers a JVM that outgrew its declaration.
-function Get-RunningShortfallMb {
+# JVMs whose PID is a key of $ExcludePids (already reserved through the machine-wide registry) are skipped,
+# so the local check covers only matrix JVMs started before the registry existed.
+function Get-RunningShortfallMb([hashtable]$ExcludePids = @{}) {
     $total = 0
     foreach ($jvm in @(Get-CimInstance Win32_Process -Filter "Name like 'java%.exe'" |
-            Where-Object { $_.CommandLine -match 'main\.ExperimentMatrix' -and $_.CommandLine -notmatch '--status|--report' })) {
+            Where-Object { $_.CommandLine -match 'main\.ExperimentMatrix' -and $_.CommandLine -notmatch '--status|--report' -and
+                -not $ExcludePids.ContainsKey([int]$_.ProcessId) })) {
         if ($jvm.CommandLine -notmatch '-Xmx(\d+)([mMgG])') { continue }
         $declaredMb = [int]$matches[1] * $(if ($matches[2] -match '[gG]') { 1024 } else { 1 }) + 350
         $ownPeakMb = [int]($jvm.PeakWorkingSetSize / 1KB)   # Win32_Process reports PeakWorkingSetSize in KB
@@ -505,10 +508,14 @@ while ($true) {
         }
         if ($waitingForDisk) { Log "Disk space available ($disk MB free)."; $waitingForDisk = $false }
         $free = Get-FreeMb
-        $shortfall = Get-RunningShortfallMb
-        if ($free -lt $jvmPeakMb + $launchHeadroomMb + $shortfall) {
+        # Reserve for jobs still below their peaks: every project's registered jobs (running-jobs.md), plus
+        # any matrix JVM not in the registry (the local check, kept as the spec asks).
+        $registry = Get-RegisteredJobsReserve
+        $shortfall = Get-RunningShortfallMb $registry.Pids
+        $needMb = $jvmPeakMb + $launchHeadroomMb + $registry.ReserveMb + $shortfall
+        if ($free -lt $needMb) {
             if (-not $waitingForMemory) {
-                Log "Waiting for memory: $free MB free, need $($jvmPeakMb + $launchHeadroomMb + $shortfall) (JVM peak ~$jvmPeakMb + $launchHeadroomMb headroom + $shortfall MB running matrix JVMs are below their peaks)."
+                Log ("Waiting for memory: $free MB free, need {0:F0} (JVM peak ~$jvmPeakMb + $launchHeadroomMb headroom + {1:F0} MB reserve for $($registry.Live) registered jobs + $shortfall MB unregistered matrix JVMs; $($registry.Skipped) unreadable registry entries skipped)." -f $needMb, $registry.ReserveMb)
                 $waitingForMemory = $true
             }
             Exit-ExperimentLaunch $launchMutex; $launchMutex = $null
@@ -526,6 +533,14 @@ while ($true) {
         # Windows PowerShell 5.1 loses a Start-Process -PassThru exit code unless the handle is read while
         # the process runs (seen 2026-11-14: a graceful stop's code 4 read as empty and taken for a crash).
         $null = $p.Handle
+        # Registered while the mutex is held, so the next gate on the machine already reserves this JVM's growth.
+        $registeredTicks = $null
+        try {
+            Register-RunningJob $p ($jvmPeakMb / 1024.0) "GGP difficulty matrix, instance $instance"
+            $registeredTicks = [long]$p.StartTime.ToFileTimeUtc()
+        } catch {
+            if (-not $p.HasExited) { Log "Could not register JVM PID $($p.Id) in the running-jobs registry: $($_.Exception.Message)" }
+        }
         # A JVM that exits at once (bad argument, no memory) makes these throw; under ErrorActionPreference
         # Stop that ended the launcher and lost the JVM's exit code (pitfall 2026-11-15). An exited JVM goes
         # on to the normal exit-code handling below; one that runs but cannot be configured is stopped
@@ -554,6 +569,7 @@ while ($true) {
     $cpus = if ($Affinity -ne 0) { "0x{0:X}" -f $Affinity } else { "any" }
     Log "JVM PID $($p.Id) started: $Workers workers, heap $Heap, priority $Priority, CPUs $cpus, stdout $out"
     $guardStopped = Wait-JvmWithGuards $p
+    if ($null -ne $registeredTicks) { Unregister-RunningJob $p.Id $registeredTicks }
     if ($guardStopped -and $p.ExitCode -ne 4) {
         Log "FORCED stop by a guard: the JVM did not stop within $gracefulStopSeconds s and was killed (exit code $($p.ExitCode)). Lost: its games in progress."
         Set-Content -Path $pausedFile -Value "stopped by a guard $(Get-Date -Format s)" -Encoding UTF8
