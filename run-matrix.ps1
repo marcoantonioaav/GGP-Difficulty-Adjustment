@@ -383,14 +383,18 @@ function Get-FreeMb {
 }
 # Pitfall 2026-11-17, "Spacing doesn't cover a job that has shrunk since its peak": a running JVM whose
 # working set is below its peak (e.g. trimmed by Windows) makes free RAM look larger than it is. Returns
-# the sum over every running matrix JVM (all instances) of max(0, its peak - its working set), with its
-# peak taken the same way as this launcher's own (-Xmx + 350 MB non-heap).
+# the sum over every running matrix JVM (all instances) of max(0, its peak - its working set). Its peak is
+# max(declared, own peak so far): declared as for this launcher's own (-Xmx + 350 MB non-heap), so a young
+# JVM still growing reserves its full growth (pitfall 2026-11-21, "A reserve computed only from observed
+# peaks is ~0 for a job that is still growing"); its own peak so far covers a JVM that outgrew its declaration.
 function Get-RunningShortfallMb {
     $total = 0
     foreach ($jvm in @(Get-CimInstance Win32_Process -Filter "Name like 'java%.exe'" |
             Where-Object { $_.CommandLine -match 'main\.ExperimentMatrix' -and $_.CommandLine -notmatch '--status|--report' })) {
         if ($jvm.CommandLine -notmatch '-Xmx(\d+)([mMgG])') { continue }
-        $peakMb = [int]$matches[1] * $(if ($matches[2] -match '[gG]') { 1024 } else { 1 }) + 350
+        $declaredMb = [int]$matches[1] * $(if ($matches[2] -match '[gG]') { 1024 } else { 1 }) + 350
+        $ownPeakMb = [int]($jvm.PeakWorkingSetSize / 1KB)   # Win32_Process reports PeakWorkingSetSize in KB
+        $peakMb = [Math]::Max($declaredMb, $ownPeakMb)
         $total += [Math]::Max(0, $peakMb - [int]($jvm.WorkingSetSize / 1MB))
     }
     return $total
