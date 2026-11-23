@@ -52,9 +52,8 @@ if it has not stopped after 110 s, and then its games in progress are lost and r
   timings and effort so far, and the sibling load of the time already played. On resume the moves are
   replayed and the position is checked against the saved one; a mismatch would replay the game from the
   start instead. This keeps the agent's behaviour unchanged because Ludii's alpha-beta keeps no search
-  state between moves (its transposition table is allocated and freed inside every search). A new JVM
-  searches slower until the JIT has compiled the search code, so before continuing, a throwaway agent
-  searches the saved position 3 times with the normal budget. A saved game is continued only by the
+  state between moves (its transposition table is allocated and freed inside every search). Before
+  continuing, the JIT is warmed up on the saved position (see "JIT warm-up" below). A saved game is continued only by the
   same code (a digest of the matrix source is stored with it); after any code change it is replayed
   from the start. Verified for all 9 games
   (`GracefulStopSelfTest`): a stopped and resumed game reaches the same position, and with a
@@ -66,7 +65,20 @@ if it has not stopped after 110 s, and then its games in progress are lost and r
   audit log's `segments` column counts its stretches of play, and the `SUSPENDED` and
   `DISCARDED_STOPPED` rows mark where a stop interrupted a game.
 
-## Limitation (for the write-up)
+## JIT warm-up (since 2026-11-21)
+
+A new JVM searches slower until the JIT has compiled the search code, and the compiler threads share
+the game's single CPU. Under the CPU-time budget that means less search in the first moves: the first
+fresh game after a JVM start had moves with as little as 0.25 of their wall time as search CPU (Minimax
+Xiangqi, 2026-11-18 22:04; mean 0.79, against 0.854 for a Xiangqi game recorded that morning). So before each search's first game in a
+JVM, and before continuing a saved game, a throwaway agent searches that game's position 3 times with
+the normal budget (`ResumableDifficultySearch.warmUp`, logged as "Warmed up the JIT"). Tested in
+isolation: the first game's share was 0.890, against 0.889-0.900 for later games.
+
+## Limitations (for the write-up)
+
+Before 2026-11-21, the first fresh game of each search after a JVM start ran with a cold JIT (resumed
+games were already warmed up); its first moves searched less than later ones, within the same CPU budget.
 
 Games were recorded when the second hardware threads of their cores averaged at most 8% load. With
 real background load costing about 0.3% of search speed per percentage point (95% CI up to about
