@@ -1,0 +1,54 @@
+# Project structure
+
+Where things live in GGP-Difficulty-Adjustment, and the conventions for adding to it. Docs are
+indexed in the [README](README.md#docs).
+
+```
+GGP-Difficulty-Adjustment/
+├── run-matrix.ps1            launcher: starts, stops and reports the experiment matrix (all instances)
+├── experiment-launch.ps1     launch helpers shared by launchers: machine-wide mutex, running-jobs registry
+├── sample-cpu-load.ps1       per-CPU load sampler the launcher runs beside the matrix
+├── resume-experiments.ps1    run at logon by the scheduled task GGP-Difficulty-Resume
+├── experiment-hooks/         pause/resume hooks called by the machine coordinator (Session Management)
+├── src/
+│   ├── main/                 all Java code, package `main`: the experiment, its pilots and self-tests
+│   └── tests/                unit-style self-tests (TestSupport)
+├── lib/                      Ludii and commons-math jars
+├── pilots/                   tracked pilot code that lives outside src/main, one folder per topic
+│   └── gc/                   garbage-collection pilot (GcPilot.java, runners, analysis)
+├── docs/                     method docs for the write-up; docs/data/ holds the data they cite
+├── difficulty-checkpoints-v7/            LIVE experiment state (v7): checkpoints and saved games
+├── difficulty-checkpoints/, -v5/, -v6/,  earlier versions' checkpoints, kept read-only
+│   -v7-threshold3-20261108/
+├── build/                    gitignored
+│   ├── classes/, *-classes/  compiled output, regenerable
+│   ├── logs/                 NOT regenerable: launcher and JVM logs, games-*.csv audit logs, cpu-load.csv,
+│   │                         gc logs, and the instance state files (*.paused, *.affinity, matrix.deferred)
+│   ├── pilot/                pilot outputs (CSV, logs, .done markers) and, for now, pilot scripts
+│   ├── pilot-gc/             GC pilot outputs
+│   ├── checkpoint-backups/   checkpoint copies taken before a rollback
+│   └── matrix-src-frozen-20261028/  frozen copy of the matrix source, kept until the user decides
+└── bin/                      Eclipse's compiled output (.classpath), gitignored
+```
+
+## What is easy to confuse
+
+- `src/main` is flat on purpose: the launcher hashes `src\main\*.java` into a code digest, and a
+  saved game resumes only under the same digest. Any edit or move there makes suspended Minimax
+  games replay from the start, so change it only at a restart that allows that.
+- `difficulty-checkpoints-v7` is read and written by the running matrix: never move or edit it by
+  hand while an instance could start.
+- `build/logs` is the experiment's record, not a cache. Other sessions read its paths (the
+  coordinator's watchers, `launcher.log`); don't move files in it.
+
+## Conventions
+
+- Outputs of a run go under `build/` (gitignored): logs and audit data in `build/logs`, pilot
+  outputs in `build/pilot*`. Data a doc cites is copied to `docs/data/` (tracked), with the date in
+  the file name.
+- Code that is run is tracked: pilot scripts belong in `pilots/<topic>/`, not in `build/`.
+- Scratch files go to the session's scratchpad, not the project.
+- Dates go in file names (`yyyyMMdd`), never as new top-level folders; new versions of the
+  experiment state use the existing `difficulty-checkpoints-vN` name.
+- Each instance of the matrix prefixes its files with its name (`big-trees.*`); the main instance
+  keeps the historical unprefixed names.
