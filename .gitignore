@@ -1,7 +1,8 @@
 /bin/
-/difficulty-checkpoints
 /build/
-/difficulty-checkpoints-v5
-/difficulty-checkpoints-v6
+# Live experiment state (v7); earlier versions are in archive/checkpoints
 /difficulty-checkpoints-v7*
+# Archived data: old checkpoints and logs, kept locally, not versioned
+/archive/checkpoints/
+/archive/logs/
 hs_err_pid*.log

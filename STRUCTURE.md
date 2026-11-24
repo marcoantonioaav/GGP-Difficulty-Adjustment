@@ -22,16 +22,17 @@ GGP-Difficulty-Adjustment/
 │   ├── tree-memory/          peak heap of the big-tree UCT searches
 │   └── gc/                   garbage-collection pilot (its Java class lives here too)
 ├── docs/                     method docs for the write-up; docs/data/ holds the data they cite
-├── difficulty-checkpoints-v7/            LIVE experiment state (v7): checkpoints and saved games
-├── difficulty-checkpoints/, -v5/, -v6/,  earlier versions' checkpoints, kept read-only
-│   -v7-threshold3-20261108/
+├── difficulty-checkpoints-v7/  LIVE experiment state (v7): checkpoints and saved games, gitignored
+├── archive/                  material that is no longer current, kept for reference
+│   ├── checkpoints/          earlier versions' checkpoints (v4, v5, v6, v7 at the 3% threshold) and
+│   │                         backups/ taken before rollbacks; gitignored, read-only
+│   └── logs/                 old crash logs (hs_err_*), gitignored
 ├── build/                    gitignored
 │   ├── classes/, *-classes/  compiled output, regenerable
 │   ├── logs/                 NOT regenerable: launcher and JVM logs, games-*.csv audit logs, cpu-load.csv,
 │   │                         gc logs, and the instance state files (*.paused, *.affinity, matrix.deferred)
 │   ├── pilot/                pilot outputs (CSV, logs, .done markers); the scripts are in pilots/
 │   ├── pilot-gc/             GC pilot outputs
-│   ├── checkpoint-backups/   checkpoint copies taken before a rollback
 │   └── matrix-src-frozen-20261028/  frozen copy of the matrix source, kept until the user decides
 └── bin/                      Eclipse's compiled output (.classpath), gitignored
 ```
@@ -55,5 +56,7 @@ GGP-Difficulty-Adjustment/
 - Scratch files go to the session's scratchpad, not the project.
 - Dates go in file names (`yyyyMMdd`), never as new top-level folders; new versions of the
   experiment state use the existing `difficulty-checkpoints-vN` name.
+- When something stops being current (an old experiment version, a superseded doc), move it to
+  `archive/` under its kind (`archive/checkpoints/`, `archive/docs/`), not beside the current one.
 - Each instance of the matrix prefixes its files with its name (`big-trees.*`); the main instance
   keeps the historical unprefixed names.

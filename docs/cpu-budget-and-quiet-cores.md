@@ -36,7 +36,9 @@ core** (the core's second hardware thread, "SMT sibling") slows the search per C
   (`CoreLoadMonitor.MAX_MEAN_SIBLING_LOAD`); otherwise, or if the load is unknown, it is replayed.
   A 3% threshold was tried first and recorded none of 49 games in a day (median 6.8%); the user chose
   8%. The 35 games of the first v7 day within 8% were rebuilt into the v7 checkpoints from the game
-  audit log, in start order (`AuditRebuild`; the 3% data is kept as `*-threshold3-20261108`).
+  audit log, in start order (`AuditRebuild`; the 3% data is kept in
+  `archive/checkpoints/difficulty-checkpoints-v7-threshold3-20261108` and
+  `build/logs/games-difficulty-checkpoints-v7-threshold3-20261108.csv`).
 - Every game played, recorded or not, has a row in `build/logs/games-difficulty-checkpoints-v7.csv`
   (CPU totals, minimum CPU share, starved moves, sibling load, status).
 
