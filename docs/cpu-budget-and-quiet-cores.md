@@ -25,10 +25,10 @@ The CPU budget cannot see one thing: another thread running at the same time on 
 core** (the core's second hardware thread, "SMT sibling") slows the search per CPU-second.
 
 - Synthetic memory-heavy sibling load: 20% / 40% / 60% busy gives Minimax 0.85 / 0.65 / 0.50 and
-  UCT 0.88 / 0.72 / 0.63 of idle speed (`build/pilot/analyse-sibling-test.py`).
+  UCT 0.88 / 0.72 / 0.63 of idle speed (`pilots/sibling-load/analyse-sibling-test.py`).
 - The machine's **real** background load below 20% costs about **0.3% of search speed per percentage
   point** (pooled 95% CI about 0.1-0.5%), and clearly more above 20%
-  (`build/pilot/analyse-real-sibling-load.py`, benchmarks on fixed positions joined with per-CPU load).
+  (`pilots/sibling-load/analyse-real-sibling-load.py`, benchmarks on fixed positions joined with per-CPU load).
 - Games run on cores 4-5 only (CPUs 8 and 10); core 3 is left empty because Windows kernel work
   concentrates on it. Their siblings (CPUs 9 and 11) are logged every 5 s (`sample-cpu-load.ps1` ->
   `build/logs/cpu-load.csv`, with user/kernel split).

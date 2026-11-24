@@ -19,7 +19,7 @@ function Running([string]$pattern) {
 
 if (-not (Test-Path "build\pilot\pilot.done")) {
     if (Running 'GameLengthPilot|run-pilot\.cmd') { Log "pilot already running"; exit 0 }
-    $cmd = Join-Path $PSScriptRoot "build\pilot\run-pilot.cmd"
+    $cmd = Join-Path $PSScriptRoot "pilots\step-caps\run-pilot.cmd"
     $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "cmd.exe /c `"$cmd`""; CurrentDirectory = $PSScriptRoot }
     Log "pilot resumed (WMI $($r.ReturnValue))"
     # Raise the pilot JVM to High priority once it is up.
@@ -34,7 +34,7 @@ if (-not (Test-Path "build\pilot\pilot.done")) {
 # Near-best game-length benchmark: resumed once started (benchmark.enabled) until done.
 if ((Test-Path "build\pilot\benchmark.enabled") -and -not (Test-Path "build\pilot\benchmark.done")) {
     if (Running 'ProgressPilot|run-benchmark\.cmd') { Log "benchmark already running"; exit 0 }
-    $cmd = Join-Path $PSScriptRoot "build\pilot\run-benchmark.cmd"
+    $cmd = Join-Path $PSScriptRoot "pilots\step-caps\run-benchmark.cmd"
     $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "cmd.exe /c `"$cmd`""; CurrentDirectory = $PSScriptRoot }
     Log "benchmark resumed (WMI $($r.ReturnValue))"
     exit 0
@@ -43,7 +43,7 @@ if ((Test-Path "build\pilot\benchmark.enabled") -and -not (Test-Path "build\pilo
 # Validation of the official draw rules: resumed once started until done.
 if ((Test-Path "build\pilot\draw-rules.enabled") -and -not (Test-Path "build\pilot\draw-rules.done")) {
     if (Running 'DrawRulesPilot|run-draw-rules\.cmd') { Log "draw-rules pilot already running"; exit 0 }
-    $cmd = Join-Path $PSScriptRoot "build\pilot\run-draw-rules.cmd"
+    $cmd = Join-Path $PSScriptRoot "pilots\step-caps\run-draw-rules.cmd"
     $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "cmd.exe /c `"$cmd`""; CurrentDirectory = $PSScriptRoot }
     Log "draw-rules pilot resumed (WMI $($r.ReturnValue))"
     exit 0

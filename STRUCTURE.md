@@ -14,8 +14,13 @@ GGP-Difficulty-Adjustment/
 │   ├── main/                 all Java code, package `main`: the experiment, its pilots and self-tests
 │   └── tests/                unit-style self-tests (TestSupport)
 ├── lib/                      Ludii and commons-math jars
-├── pilots/                   tracked pilot code that lives outside src/main, one folder per topic
-│   └── gc/                   garbage-collection pilot (GcPilot.java, runners, analysis)
+├── pilots/                   pilot runners and analysis scripts, one folder per topic (index: pilots/README.md)
+│   ├── step-caps/            game-length, near-best and draw-rule pilots
+│   ├── cpu-budget/           CPU-time budget pilot
+│   ├── core-speed/           CCX0 vs CCX1 search speed
+│   ├── sibling-load/         SMT-sibling slowdown, synthetic and real
+│   ├── tree-memory/          peak heap of the big-tree UCT searches
+│   └── gc/                   garbage-collection pilot (its Java class lives here too)
 ├── docs/                     method docs for the write-up; docs/data/ holds the data they cite
 ├── difficulty-checkpoints-v7/            LIVE experiment state (v7): checkpoints and saved games
 ├── difficulty-checkpoints/, -v5/, -v6/,  earlier versions' checkpoints, kept read-only
@@ -24,7 +29,7 @@ GGP-Difficulty-Adjustment/
 │   ├── classes/, *-classes/  compiled output, regenerable
 │   ├── logs/                 NOT regenerable: launcher and JVM logs, games-*.csv audit logs, cpu-load.csv,
 │   │                         gc logs, and the instance state files (*.paused, *.affinity, matrix.deferred)
-│   ├── pilot/                pilot outputs (CSV, logs, .done markers) and, for now, pilot scripts
+│   ├── pilot/                pilot outputs (CSV, logs, .done markers); the scripts are in pilots/
 │   ├── pilot-gc/             GC pilot outputs
 │   ├── checkpoint-backups/   checkpoint copies taken before a rollback
 │   └── matrix-src-frozen-20261028/  frozen copy of the matrix source, kept until the user decides
