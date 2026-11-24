@@ -6,3 +6,5 @@
 /archive/checkpoints/
 /archive/logs/
 hs_err_pid*.log
+# Runtime state of the pause/resume hooks
+/experiment-hooks/paused-instances*.txt

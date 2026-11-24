@@ -9,7 +9,8 @@ GGP-Difficulty-Adjustment/
 ├── experiment-launch.ps1     launch helpers shared by launchers: machine-wide mutex, running-jobs registry
 ├── sample-cpu-load.ps1       per-CPU load sampler the launcher runs beside the matrix
 ├── resume-experiments.ps1    run at logon by the scheduled task GGP-Difficulty-Resume
-├── experiment-hooks/         pause/resume hooks called by the machine coordinator (Session Management)
+├── experiment-hooks/         pause/resume hooks called by the machine coordinator (Session Management);
+│                             paused-instances.txt is their runtime state (gitignored)
 ├── src/
 │   ├── main/                 all Java code, package `main`: the experiment, its pilots and self-tests
 │   └── tests/                unit-style self-tests (TestSupport)
