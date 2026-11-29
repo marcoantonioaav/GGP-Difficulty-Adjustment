@@ -25,4 +25,6 @@ game (the agents start fresh), and the GC threads now have two CPUs also when a 
 - One pass only: no search is rerun because it failed. A run cut short by the machine (paused.flag, low RAM)
   counts as not decided unless all its positions were done; rerunning it is the coordinator's and the user's call.
 - The CPUs 9 and 11 load per arm is reported beside the 8% limit, and the test's own games must pass it.
+- Trial segment first: one search at one position (`-Only "MINIMAX:Connect Four.lud" -Positions 1`), only to see
+  that the pilot runs (exit 0, CSV rows written). `build/pilot-two-games` is then deleted: its rows are never analysed.
 - Nothing else runs on 0x3C during the test. Ask the coordinator.
