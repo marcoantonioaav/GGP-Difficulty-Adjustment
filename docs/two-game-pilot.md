@@ -12,9 +12,8 @@ game (the agents start fresh), and the GC threads now have two CPUs also when a 
 
 ## Decision rule
 
-- **Limit:** the worst case of the 95% interval is at most LIMIT % slower. *LIMIT is not set yet (the
-  user decides before the run; 5 is recommended). For scale, the 8% sibling rule already tolerates a loss
-  of about 2-4%.*
+- **Limit:** the worst case of the 95% interval is at most **5%** slower (set by the user on 2026-11-29,
+  before the run). For scale, the 8% sibling rule already tolerates a loss of about 2-4%.
 - A search **passes** if the interval's worst case is within the limit, **fails** if its best case is
   beyond it, and is otherwise **not decided**.
 - The family is 13 searches, each judged on its own: no correction for the number of searches. A search
