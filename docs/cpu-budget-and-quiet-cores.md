@@ -89,3 +89,13 @@ real background load costing about 0.3% of search speed per percentage point (95
 0.5%), the agents may have searched up to about 2-4% less than on fully idle cores, varying from game
 to game with the machine's background activity (desktop compositor, kernel work). Turning off SMT
 would remove this effect; it was kept on because the machine is shared with other projects.
+
+## Re-judged games (2026-11-29)
+
+From 2026-11-08 to 11-10 21:46 the matrix played two games at a time (0x500) and accepted them on the mean load
+of CPUs 9 and 11. All 322 games recorded then were re-judged by the per-sibling rule from the 5-second load log
+(`pilots/sibling-load/rejudge-per-sibling.py`; every audited mean was reproduced): 38 have one sibling above 8%
+(busiest sibling: median 8.8%, max 11.9%; list in `data/rejudged-per-sibling-20261129.csv`). The verdict depends on
+the load only, never on the outcome. Ten verdicts depend on the last 0-2 load samples, not yet written when the game
+ended; the samples that reproduce the audited mean are used. Their removal from the checkpoints, and the replay, were
+approved by the user and **not applied yet** (2026-11-29).
