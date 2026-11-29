@@ -21,7 +21,8 @@ GGP-Difficulty-Adjustment/
 │   ├── core-speed/           CCX0 vs CCX1 search speed
 │   ├── sibling-load/         SMT-sibling slowdown, synthetic and real
 │   ├── tree-memory/          peak heap of the big-tree UCT searches
-│   └── gc/                   garbage-collection pilot (its Java class lives here too)
+│   ├── two-games/            search speed beside a second game in one JVM (its Java class lives here too)
+│   └── gc/                   garbage-collection pilot (its Java classes live here too)
 ├── docs/                     method docs for the write-up; docs/data/ holds the data they cite
 ├── difficulty-checkpoints-v7/  LIVE experiment state (v7): checkpoints and saved games, gitignored
 ├── archive/                  material that is no longer current, kept for reference
@@ -34,6 +35,7 @@ GGP-Difficulty-Adjustment/
 │   │                         gc logs, and the instance state files (*.paused, *.affinity, matrix.deferred)
 │   ├── pilot/                pilot outputs (CSV, logs, .done markers); the scripts are in pilots/
 │   ├── pilot-gc/             GC pilot outputs
+│   ├── pilot-two-games/      two-game pilot outputs
 │   └── matrix-src-frozen-20261028/  frozen copy of the matrix source, kept until the user decides
 └── bin/                      Eclipse's compiled output (.classpath), gitignored
 ```

@@ -2,7 +2,7 @@
 
 Runner and analysis scripts for the measurements behind the method docs, one folder per topic. The
 Java pilot classes themselves live in `src/main` (package `main`). Runners resolve the project root
-from their own location; their outputs go to `build/pilot` (or `build/pilot-gc`), and data a doc
+from their own location; their outputs go to `build/pilot` (or `build/pilot-gc`, `build/pilot-two-games`), and data a doc
 cites is copied to `docs/data`.
 
 | Folder | Measures | Java class | Doc |
@@ -12,7 +12,8 @@ cites is copied to `docs/data`.
 | `core-speed/` | search speed on CCX0 vs CCX1 | CoreSpeedBenchmark | [cpu-budget-and-quiet-cores.md](../docs/cpu-budget-and-quiet-cores.md) |
 | `sibling-load/` | search slowdown from a busy SMT sibling, synthetic and real | CoreSpeedBenchmark, SiblingLoad | [cpu-budget-and-quiet-cores.md](../docs/cpu-budget-and-quiet-cores.md) |
 | `tree-memory/` | peak live heap of the big-tree UCT searches | TreeMemoryPilot | (run notes; sets the `big-trees` heap) |
-| `gc/` | JVM garbage-collection settings; per-game GC attribution (`analyse-gc-by-game.py`) | GcPilot (in this folder) | [gc-settings.md](../docs/gc-settings.md) |
+| `two-games/` | search speed alone vs beside a second game in one JVM (`run-two-games.ps1`, `analyse-two-games.py`) | TwoGamePilot (in this folder), SearchWork (in `gc/`) | [gc-settings.md](../docs/gc-settings.md) |
+| `gc/` | JVM garbage-collection settings; per-game GC attribution (`analyse-gc-by-game.py`) | GcPilot, SearchWork (in this folder) | [gc-settings.md](../docs/gc-settings.md) |
 
 **Before rerunning** `core-speed`, `sibling-load` or `tree-memory`: these runners were written for the
 2026-11-08 core layout. They shrink the matrix by rewriting `build\logs\matrix.affinity` to 0x140 and
