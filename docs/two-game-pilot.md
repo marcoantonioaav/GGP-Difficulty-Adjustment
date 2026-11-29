@@ -62,3 +62,13 @@ single, and the matrix keeps one game at a time.
 - An unpinned recursive grep (Azgaar) ran 05:23:52-05:26:09, during UCT Chess, over 7 of its 12 positions; CPU 9
   and 11 stayed below 2% mean. Without those positions its interval is 4.7 (2.4..7.0), n=5, against 4.5 (3.4..5.5) for
   all 12; the verdict uses all positions.
+
+## State of the code (since 2026-11-29)
+
+The code supports several games at once, for a better machine, but the matrix keeps **one** game (1 worker, CPU 8, `0x100`).
+
+- `GameSlots` allows at most one game of the large-tree searches (UCT Go, UCT Chess:
+  `ExperimentMatrix.LARGE_TREE_SEARCHES`) at a time, so that two of their trees never share the heap. With one worker
+  this only changes the order in which searches get the slot: those two share one place in the queue.
+- `CoreLoadMonitor` judges each sibling on its own (`cpu-budget-and-quiet-cores.md`); with one CPU this equals the mean.
+- To use more games: set the mask and workers, and repeat the test above on that machine first.
