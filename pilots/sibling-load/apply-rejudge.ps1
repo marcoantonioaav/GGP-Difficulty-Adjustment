@@ -23,7 +23,7 @@ $lib = "$LibRoot\lib\Ludii-1.3.2.jar;$LibRoot\lib\commons-math3-3.6.1.jar"
 $audit = Join-Path $Project "build\logs\games-difficulty-checkpoints-v7.csv"
 $bigTrees = Join-Path $Project "build\logs\games-difficulty-checkpoints-v7-big-trees.csv"
 $checkpoints = Join-Path $Project "difficulty-checkpoints-v7"
-$backup = Join-Path $Project "archive\checkpoints\v7-before-rejudge-20261129"
+$backup = Join-Path $Project "archive\checkpoints\backups\v7-before-rejudge-20261129"
 $Failed = (Resolve-Path $Failed).Path
 
 if (@(Get-CimInstance Win32_Process -Filter "Name like 'java%.exe'" | Where-Object { $_.CommandLine -match 'main\.ExperimentMatrix' }).Count -gt 0 -and $Project -eq $LibRoot) {
