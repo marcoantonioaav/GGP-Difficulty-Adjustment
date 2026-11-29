@@ -97,5 +97,6 @@ of CPUs 9 and 11. All 322 games recorded then were re-judged by the per-sibling 
 (`pilots/sibling-load/rejudge-per-sibling.py`; every audited mean was reproduced): 38 have one sibling above 8%
 (busiest sibling: median 8.8%, max 11.9%; list in `data/rejudged-per-sibling-20261129.csv`). The verdict depends on
 the load only, never on the outcome. Ten verdicts depend on the last 0-2 load samples, not yet written when the game
-ended; the samples that reproduce the audited mean are used. Their removal from the checkpoints, and the replay, were
-approved by the user and **not applied yet** (2026-11-29).
+ended; the samples that reproduce the audited mean are used. The 38 games were removed from the 16 checkpoints on
+2026-11-29 05:14 (user decision; backup in `archive/checkpoints/backups/v7-before-rejudge-20261129`), the matrix
+loaded the rebuilt checkpoints at 06:26, and it replays them by itself. Their audit rows are marked discarded.
