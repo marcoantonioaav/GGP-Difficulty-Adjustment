@@ -28,3 +28,37 @@ game (the agents start fresh), and the GC threads now have two CPUs also when a 
 - Trial segment first: one search at one position (`-Only "MINIMAX:Connect Four.lud" -Positions 1`), only to see
   that the pilot runs (exit 0, CSV rows written). Its CSV rows and line are deleted before the run and never analysed; its logs are kept.
 - Nothing else runs on 0x3C during the test. Ask the coordinator.
+
+## Results (2026-11-29, 05:16:59-06:24:54, one pass)
+
+Full run: 13 searches, 592 rows, every JVM exit 0, no starved search, no limit reached (free RAM at each start at least
+5.9 GB). The trial segment passed (exit 0); its rows were deleted. Data: `data/two-games-20261129.csv`, analysed with
+`analyse-two-games.py --limit 5`. **No search passes: 2 fail, 11 are not decided**, so by the rule above all 13 stay
+single, and the matrix keeps one game at a time.
+
+| Search | Beside | Slowdown % (95% CI) | SD of one pair % | Verdict | CPU 9/11 load alone -> beside |
+|---|---|---|---|---|---|
+| UCT Go | Minimax Go | 13.8 (12.5..15.1) | 3.3 | FAIL | 0.5/1.0 -> 0.9/0.9 |
+| UCT Xiangqi | UCT Go | 7.8 (6.1..9.5) | 4.0 | FAIL | 0.3/1.6 -> 0.6/1.4 |
+| UCT Chess | Minimax Go | 4.5 (3.4..5.5) | 2.4 | not decided | 1.4/0.8 -> 1.0/0.6 |
+| UCT Shogi | UCT Go | 5.8 (1.8..9.6) | 9.2 | not decided | 0.8/0.8 -> 0.9/0.9 |
+| Minimax Go | UCT Go | 4.5 (0.2..8.7) | 9.9 | not decided | 0.6/0.9 -> 0.6/0.6 |
+| Minimax Chess | UCT Go | 4.5 (0.9..8.1) | 8.4 | not decided | 0.4/1.1 -> 0.4/0.5 |
+| Minimax Shogi | UCT Go | 4.9 (2.7..7.1) | 5.2 | not decided | 0.9/0.6 -> 0.6/0.3 |
+| Minimax Xiangqi | UCT Go | -1.4 (-9.9..6.4) | 17.9 | not decided | 1.0/1.2 -> 0.9/1.3 |
+| Minimax Int. Draughts (9 positions) | UCT Go | 6.2 (4.7..7.6) | 2.9 | not decided | 0.7/0.5 -> 0.9/0.7 |
+| Minimax English Draughts (7) | UCT Go | 6.7 (5.0..8.3) | 2.7 | not decided | 1.1/2.3 -> 0.8/2.2 |
+| Minimax Fanorona (11) | UCT Go | 5.4 (3.9..7.0) | 3.4 | not decided | 1.2/6.6 -> 1.7/7.3 |
+| Minimax Reversi (11) | UCT Go | 6.4 (4.7..8.0) | 3.7 | not decided | 1.4/1.2 -> 1.3/1.0 |
+| Minimax Connect Four (11) | UCT Go | 12.5 (0.5..23.1) | 27.1 | not decided | 0.5/1.2 -> 0.7/1.2 |
+
+- The intervals of 11 searches are above 0, so a slowdown of a few percent is the rule (estimates 4.5-7.8% for all
+  but Go, Connect Four and the noisy Xiangqi). The partner was a demanding one: UCT Go (large tree, high allocation) or
+  Minimax Go; milder pairs were not tested.
+- Shorter lines gave fewer positions (7 to 11 instead of 12) in five Minimax searches: English Draughts and
+  International Draughts have few positions left at 60 plies; one position each of Connect Four, Fanorona and Reversi
+  had searches without work (the game was over), which the analysis leaves out.
+- Not measured: whether the slowdown changes the agents' strength, and large trees late in a game.
+- An unpinned recursive grep (Azgaar) ran 05:23:52-05:26:09, during UCT Chess, over 7 of its 12 positions; CPU 9
+  and 11 stayed below 2% mean. Without those positions its interval is 4.7 (2.4..7.0), n=5, against 4.5 (3.4..5.5) for
+  all 12; the verdict uses all positions.
