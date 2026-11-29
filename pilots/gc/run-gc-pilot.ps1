@@ -83,7 +83,7 @@ New-Item -ItemType Directory -Force $work | Out-Null
 if (Test-Path $pauseFlag) { Log "paused.flag exists; not starting."; exit 1 }
 if (Test-Path $classes) { Remove-Item (Join-Path $classes "*") -Recurse -Force }
 New-Item -ItemType Directory -Force $classes | Out-Null
-$sources = @((Get-ChildItem "src\main\*.java").FullName) + @((Join-Path $PSScriptRoot "GcPilot.java"))
+$sources = @((Get-ChildItem "src\main\*.java").FullName) + @((Join-Path $PSScriptRoot "GcPilot.java"), (Join-Path $PSScriptRoot "SearchWork.java"))
 & "$jdk\javac.exe" -encoding UTF-8 -nowarn -d $classes -cp $libs $sources
 if ($LASTEXITCODE -ne 0) { Log "compilation failed"; exit 1 }
 Log "compiled into $classes; mask 0x$('{0:X}' -f $Mask), priority $Priority, $Plies plies"

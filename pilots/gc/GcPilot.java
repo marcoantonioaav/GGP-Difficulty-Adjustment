@@ -2,7 +2,6 @@ package main;
 import java.io.BufferedWriter;
 import java.io.PrintWriter;
 import java.lang.management.ManagementFactory;
-import java.lang.reflect.Field;
 import java.lang.management.MemoryPoolMXBean;
 import java.lang.management.MemoryUsage;
 import java.nio.charset.StandardCharsets;
@@ -16,12 +15,10 @@ import java.util.Locale;
 
 import game.Game;
 import main.collections.FastArrayList;
-import metadata.ai.heuristics.Heuristics;
 import other.AI;
 import other.context.Context;
 import other.move.Move;
 import other.trial.Trial;
-import search.minimax.AlphaBetaSearch;
 
 /**
  * GC overhead of UCT self-play under the matrix's conditions, for choosing the
@@ -108,8 +105,8 @@ public final class GcPilot
         final List<AI> ais = MatchAccounting.assignTwoPlayerSlots(starter, follower, starterId);
         starter.initAI(game, starterId);
         follower.initAI(game, MatchAccounting.otherPlayer(starterId));
-        final CountingHeuristics starterCount = countEvaluations(starter, game);
-        final CountingHeuristics followerCount = countEvaluations(follower, game);
+        final SearchWork starterWork = SearchWork.of(starter, game);
+        final SearchWork followerWork = SearchWork.of(follower, game);
         final com.sun.management.OperatingSystemMXBean os =
             (com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
         final int n = recorded == null ? plies : Math.min(plies, recorded.size());
@@ -119,18 +116,18 @@ public final class GcPilot
             {
                 final AI moverAi = ais.get(context.state().playerToAgent(context.state().mover()));
                 final SearchEffortReporting mover = (SearchEffortReporting) moverAi;
-                final CountingHeuristics counter = moverAi == starter ? starterCount : followerCount;
-                final long evaluationsBefore = counter == null ? 0L : counter.evaluations;
+                final SearchWork searchWork = moverAi == starter ? starterWork : followerWork;
+                searchWork.start();
                 final long processBefore = os.getProcessCpuTime();
                 final Move chosen = moverAi.selectAction(game, moverAi.copyContext(context), thinking, -1, -1);
                 final long processCpu = os.getProcessCpuTime() - processBefore;
                 // Search work per move: MCTS iterations, or alpha-beta heuristic evaluations (its depth,
                 // the matrix's effort measure, is too coarse to show a ~1% change in speed).
-                final long work = counter == null ? mover.lastSearchEffort() : counter.evaluations - evaluationsBefore;
+                final long work = searchWork.sinceStart(mover);
                 final FastArrayList<Move> legal = game.moves(context).moves();
                 // Identified in every run, also when replaying, so that all runs do the same work (and
                 // make the same garbage) between searches.
-                final int chosenIndex = indexOf(game, context, chosen);
+                final int chosenIndex = SearchWork.indexOf(game, context, chosen);
                 final int index = recorded != null ? recorded.get(ply).intValue() : chosenIndex;
                 if (index < 0)
                     throw new IllegalStateException("could not identify the played move at ply " + ply);
@@ -178,66 +175,6 @@ public final class GcPilot
         case "MINIMAX": return new BetaStochasticMinimax(984.375f, 15.625f);
         default: throw new IllegalArgumentException("unknown agent " + agent + " (UCT or MINIMAX)");
         }
-    }
-
-    /** Heuristics that count their evaluations; delegates everything to the agent's own terms. */
-    private static final class CountingHeuristics extends Heuristics
-    {
-        long evaluations = 0L;
-
-        CountingHeuristics(final Heuristics original)
-        {
-            super(original.heuristicTerms());
-        }
-
-        @Override
-        public float computeValue(final Context context, final int player, final float absWeightThreshold)
-        {
-            ++evaluations;
-            return super.computeValue(context, player, absWeightThreshold);
-        }
-    }
-
-    /**
-     * For an alpha-beta agent, replaces its (private) heuristics, built by initAI
-     * from the game's metadata, with a counting copy of the same terms; null for
-     * other agents.
-     */
-    private static CountingHeuristics countEvaluations(final AI ai, final Game game) throws Exception
-    {
-        if (!(ai instanceof AlphaBetaSearch))
-            return null;
-        final Field field = AlphaBetaSearch.class.getDeclaredField("heuristicValueFunction");
-        field.setAccessible(true);
-        final Heuristics original = (Heuristics) field.get(ai);
-        if (original == null)
-            throw new IllegalStateException("alpha-beta agent has no heuristics after initAI");
-        final CountingHeuristics counting = new CountingHeuristics(original);
-        counting.init(game);
-        field.set(ai, counting);
-        return counting;
-    }
-
-    /**
-     * Index of the chosen move among the position's legal moves, by applying
-     * each regenerated candidate to a copy and comparing positions (as
-     * MatchPlayer does for saved games; Ludii's Move equality and copies are
-     * not reliable for this).
-     */
-    private static int indexOf(final Game game, final Context context, final Move chosen)
-    {
-        final Context target = new Context(context);
-        game.apply(target, chosen);
-        final int count = game.moves(context).moves().size();
-        for (int i = 0; i < count; ++i)
-        {
-            final Context copy = new Context(context);
-            game.apply(copy, game.moves(copy).moves().get(i));
-            if (copy.state().stateHash() == target.state().stateHash() && copy.state().mover() == target.state().mover()
-                && copy.trial().over() == target.trial().over())
-                return i;
-        }
-        return -1;
     }
 
     /** Old generation in use now, in bytes (0 if the pool is not found). */
