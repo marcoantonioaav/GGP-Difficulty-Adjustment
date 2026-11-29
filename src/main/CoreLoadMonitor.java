@@ -19,9 +19,11 @@ import java.util.Deque;
  * <p>Reads the per-CPU load log written by {@code sample-cpu-load.ps1} (one
  * row every 5 s: end time in epoch ms, then the % busy of each logical CPU)
  * and the CPU mask file of the JVM ({@code build/logs/matrix.affinity} or an
- * instance's own). A game's sibling load is the mean load of the siblings
- * (CPU number xor 1) of the masked CPUs over the game; the mask at the time of
- * the check is used.</p>
+ * instance's own). A game's sibling load is the mean load over the game of the
+ * BUSIEST sibling (CPU number xor 1) of the masked CPUs, so that with several
+ * games a quiet core cannot hide a busy one (user decision 2026-11-29). Before,
+ * it was the mean over the siblings: the same thing with a one-CPU mask. The
+ * mask at the time of the check is used.</p>
  */
 public final class CoreLoadMonitor
 {
@@ -55,13 +57,13 @@ public final class CoreLoadMonitor
     }
 
     /**
-     * Mean load (percent) of the siblings of the masked CPUs from
+     * Mean load (percent) of the busiest sibling of the masked CPUs from
      * {@code startMillis} to {@code endMillis}, or NaN if it is unknown (no
      * mask, or load samples cover less than {@link #MIN_COVERAGE} of the time).
      */
     public double meanSiblingLoad(final long startMillis, final long endMillis)
     {
-        return siblingLoad(startMillis, endMillis).mean();
+        return siblingLoad(startMillis, endMillis).busiestMean();
     }
 
     /**
@@ -75,9 +77,9 @@ public final class CoreLoadMonitor
         final long mask = readMask(maskFile);
         final long duration = Math.max(0L, endMillis - startMillis);
         if (mask == 0L || endMillis <= startMillis)
-            return new LoadParts(0.0, 0L, 0L, duration);
-        double sum = 0.0;
-        int values = 0;
+            return new LoadParts(new double[64], new long[64], 0L, duration);
+        final double[] sums = new double[64];
+        final long[] counts = new long[64];
         int covering = 0;
         for (final double[] sample : samples)
         {
@@ -90,47 +92,66 @@ public final class CoreLoadMonitor
                 final int sibling = cpu ^ 1;
                 if ((mask & (1L << cpu)) != 0 && sibling + 1 < sample.length)
                 {
-                    sum += sample[sibling + 1];
-                    values++;
+                    sums[sibling] += sample[sibling + 1];
+                    counts[sibling]++;
                 }
             }
         }
-        return new LoadParts(sum, values, covering * SAMPLE_MS, duration);
+        return new LoadParts(sums, counts, covering * SAMPLE_MS, duration);
     }
 
     /** Summed sibling-load samples over one or more stretches of play. */
     public static final class LoadParts implements java.io.Serializable
     {
+        /** Unchanged on purpose: checkpoints with older saved games must still load. */
         private static final long serialVersionUID = 1L;
 
-        private final double sum;
-        private final long values;
+        /**
+         * Per sibling CPU. Null in a game saved before 2026-11-29 (one sum over all
+         * siblings then); such a game is replayed anyway, as its code digest differs.
+         */
+        private final double[] sums;
+        private final long[] counts;
         private final long coveredMillis;
         private final long durationMillis;
 
-        LoadParts(final double sum, final long values, final long coveredMillis, final long durationMillis)
+        LoadParts(final double[] sums, final long[] counts, final long coveredMillis, final long durationMillis)
         {
-            this.sum = sum;
-            this.values = values;
+            this.sums = sums;
+            this.counts = counts;
             this.coveredMillis = coveredMillis;
             this.durationMillis = durationMillis;
         }
 
         public LoadParts plus(final LoadParts other)
         {
-            return new LoadParts(sum + other.sum, values + other.values,
-                coveredMillis + other.coveredMillis, durationMillis + other.durationMillis);
+            final long covered = coveredMillis + other.coveredMillis;
+            final long played = durationMillis + other.durationMillis;
+            if (sums == null || other.sums == null)
+                return new LoadParts(null, null, covered, played);
+            final double[] totalSums = sums.clone();
+            final long[] totalCounts = counts.clone();
+            for (int cpu = 0; cpu < totalSums.length; ++cpu)
+            {
+                totalSums[cpu] += other.sums[cpu];
+                totalCounts[cpu] += other.counts[cpu];
+            }
+            return new LoadParts(totalSums, totalCounts, covered, played);
         }
 
         /**
-         * Mean load (percent), or NaN if unknown: no mask, or the samples cover less
-         * than {@link #MIN_COVERAGE} of the time played.
+         * Mean load (percent) of the busiest sibling, or NaN if unknown: no mask, or the
+         * samples cover less than {@link #MIN_COVERAGE} of the time played.
          */
-        public double mean()
+        public double busiestMean()
         {
-            if (values == 0 || coveredMillis < MIN_COVERAGE * durationMillis)
+            if (sums == null || coveredMillis < MIN_COVERAGE * durationMillis)
                 return Double.NaN;
-            return sum / values;
+            double busiest = Double.NaN;
+            for (int cpu = 0; cpu < sums.length; ++cpu)
+                if (counts[cpu] > 0 && !(sums[cpu] / counts[cpu] <= busiest))
+                    busiest = sums[cpu] / counts[cpu];
+            return busiest;
         }
     }
 

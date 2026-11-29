@@ -32,8 +32,10 @@ core** (the core's second hardware thread, "SMT sibling") slows the search per C
 - Games run on cores 4-5 only (CPUs 8 and 10); core 3 is left empty because Windows kernel work
   concentrates on it. Their siblings (CPUs 9 and 11) are logged every 5 s (`sample-cpu-load.ps1` ->
   `build/logs/cpu-load.csv`, with user/kernel split).
-- A game is recorded only if its siblings' **mean load over the game is at most 8%**
-  (`CoreLoadMonitor.MAX_MEAN_SIBLING_LOAD`); otherwise, or if the load is unknown, it is replayed.
+- A game is recorded only if **each sibling's mean load over the game is at most 8%**
+  (`CoreLoadMonitor.MAX_MEAN_SIBLING_LOAD`); otherwise, or if the load is unknown, it is replayed. Until
+  2026-11-29 the mean over the siblings was used: the same thing for a one-CPU mask, laxer for the
+  games played on 0x500 from 2026-11-08 to 2026-11-10.
   A 3% threshold was tried first and recorded none of 49 games in a day (median 6.8%); the user chose
   8%. The 35 games of the first v7 day within 8% were rebuilt into the v7 checkpoints from the game
   audit log, in start order (`AuditRebuild`; the 3% data is kept in

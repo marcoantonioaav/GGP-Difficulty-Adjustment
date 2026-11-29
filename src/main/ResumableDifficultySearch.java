@@ -1098,7 +1098,7 @@ public final class ResumableDifficultySearch implements AutoCloseable
             final CoreLoadMonitor.LoadParts segmentLoad = coreLoad.siblingLoad(result.segmentStartMillis, result.endMillis);
             final CoreLoadMonitor.LoadParts load =
                 result.resumed() && continued != null ? continued.load.plus(segmentLoad) : segmentLoad;
-            final double siblingLoad = load.mean();
+            final double siblingLoad = load.busiestMean();
             progress.removeSuspendedGame(continued);
 
             if (result.end == MatchPlayer.End.SUSPENDED)
