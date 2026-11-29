@@ -12,9 +12,9 @@ import java.util.Deque;
  * the search per CPU-second, which the CPU-time budget (see
  * {@link SearchCpuMeter}) cannot see. Measured on 2026-11-08: a synthetic,
  * memory-heavy sibling load costs 0.6-0.75% of search speed per percentage
- * point (build/pilot/analyse-sibling-test.py); the machine's REAL background
+ * point (pilots/sibling-load/analyse-sibling-test.py); the machine's REAL background
  * load below 20% costs about 0.3% per point (pooled 95% CI 0.1-0.5%;
- * build/pilot/analyse-real-sibling-load.py), and clearly more above 20%.
+ * pilots/sibling-load/analyse-real-sibling-load.py), and clearly more above 20%.
  *
  * <p>Reads the per-CPU load log written by {@code sample-cpu-load.ps1} (one
  * row every 5 s: end time in epoch ms, then the % busy of each logical CPU)
