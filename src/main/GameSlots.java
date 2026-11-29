@@ -14,12 +14,18 @@ import java.util.concurrent.atomic.AtomicInteger;
  * that when only a few searches are left they can play several games at once
  * instead of leaving the slots idle.</p>
  *
+ * <p>At most one game of the large-tree searches runs at a time, whatever the
+ * number of slots ({@link #tryAcquireLargeTree}): two of their trees may not fit
+ * the heap together. A search takes this permit before its slot, and never
+ * waits for it while holding a slot, so the two cannot deadlock.</p>
+ *
  * <p>The number of slots can change while games run ({@link #resize}).</p>
  */
 public final class GameSlots
 {
     private volatile int totalSlots;
     private final ResizableSemaphore permits;
+    private final Semaphore largeTreePermit = new Semaphore(1, true);
     private final AtomicInteger activeSearches = new AtomicInteger();
     private final ExecutorService gameThreads;
 
@@ -115,6 +121,17 @@ public final class GameSlots
     public void release()
     {
         permits.release();
+    }
+
+    /** Waits up to {@code timeout} for the only large-tree game allowed at once (0: no wait). */
+    public boolean tryAcquireLargeTree(final long timeout, final TimeUnit unit) throws InterruptedException
+    {
+        return largeTreePermit.tryAcquire(timeout, unit);
+    }
+
+    public void releaseLargeTree()
+    {
+        largeTreePermit.release();
     }
 
     public ExecutorService gameThreads()

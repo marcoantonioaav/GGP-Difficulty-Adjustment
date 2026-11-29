@@ -200,6 +200,8 @@ public final class ResumableDifficultySearch implements AutoCloseable
     private final String gameName;
     private final Settings settings;
     private final GameSlots slots;
+    /** At most one game of the large-tree searches runs at a time (see {@link GameSlots}). */
+    private final boolean largeTree;
     private final CoreLoadMonitor coreLoad;
     private final GameAuditLog auditLog;
     /** Idle Game instances; each concurrently running game uses its own. */
@@ -230,6 +232,7 @@ public final class ResumableDifficultySearch implements AutoCloseable
         this.gameName = gameName;
         this.settings = settings;
         this.slots = slots;
+        this.largeTree = ExperimentMatrix.hasLargeTree(agentKind, gameName);
         this.coreLoad = coreLoad;
         this.auditLog = auditLog;
         this.logPrefix = "[" + agentKind + " | " + gameName + "] ";
@@ -945,7 +948,7 @@ public final class ResumableDifficultySearch implements AutoCloseable
                 {
                     if (running.isEmpty())
                         acquireSlot();
-                    else if (!slots.tryAcquire())
+                    else if (!tryAcquireSlot())
                         break;
                     start(demand);
                 }
@@ -963,8 +966,17 @@ public final class ResumableDifficultySearch implements AutoCloseable
         /** Waits for a game slot; a graceful stop ends the wait (and the search). */
         private void acquireSlot() throws IOException
         {
+            boolean acquired = false;
+            boolean holdsLargeTree = false;
             try
             {
+                if (largeTree)
+                {
+                    while (!slots.tryAcquireLargeTree(1L, TimeUnit.SECONDS))
+                        if (StopRequest.requested())
+                            throw new SearchStoppedException();
+                    holdsLargeTree = true;
+                }
                 while (!slots.tryAcquire(1L, TimeUnit.SECONDS))
                     if (StopRequest.requested())
                         throw new SearchStoppedException();
@@ -973,12 +985,44 @@ public final class ResumableDifficultySearch implements AutoCloseable
                     slots.release();
                     throw new SearchStoppedException();
                 }
+                acquired = true;
             }
             catch (final InterruptedException e)
             {
                 Thread.currentThread().interrupt();
                 throw new IOException("Interrupted while waiting for a game slot", e);
             }
+            finally
+            {
+                if (holdsLargeTree && !acquired)
+                    slots.releaseLargeTree();
+            }
+        }
+
+        /** Takes a slot (and the large-tree permit, if this search needs it) only if free now. */
+        private boolean tryAcquireSlot() throws IOException
+        {
+            try
+            {
+                if (largeTree && !slots.tryAcquireLargeTree(0L, TimeUnit.SECONDS))
+                    return false;
+                final boolean acquired = slots.tryAcquire();
+                if (largeTree && !acquired)
+                    slots.releaseLargeTree();
+                return acquired;
+            }
+            catch (final InterruptedException e)
+            {
+                Thread.currentThread().interrupt();
+                throw new IOException("Interrupted while taking a game slot", e);
+            }
+        }
+
+        private void releaseSlot()
+        {
+            slots.release();
+            if (largeTree)
+                slots.releaseLargeTree();
         }
 
         private void start(final Demand demand)
@@ -998,7 +1042,7 @@ public final class ResumableDifficultySearch implements AutoCloseable
                 }
                 finally
                 {
-                    slots.release();
+                    releaseSlot();
                 }
             });
             running.put(future, demand);

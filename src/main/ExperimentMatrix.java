@@ -96,6 +96,21 @@ public final class ExperimentMatrix
         return Collections.unmodifiableMap(games);
     }
 
+    /**
+     * Searches of the main matrix whose MCTS trees are large: at most one of
+     * their games runs at a time ({@link GameSlots}), so that two of them never
+     * share the 768 MB heap. Live heap after full collections at move boundaries
+     * (gc.log, 2026-11-28, one game at a time, about 140 MB of it shared by all
+     * games): UCT Go 320 MB, UCT Chess 181 MB, every other search at most 157 MB.
+     * (The searches with yet larger trees run in their own instance.)
+     */
+    private static final Set<String> LARGE_TREE_SEARCHES = Set.of("UCT:Go.lud", "UCT:Chess.lud");
+
+    static boolean hasLargeTree(final ResumableDifficultySearch.AgentKind kind, final String gameName)
+    {
+        return LARGE_TREE_SEARCHES.contains(kind + ":" + gameName);
+    }
+
     private static final class Job
     {
         final ResumableDifficultySearch.AgentKind agentKind;
