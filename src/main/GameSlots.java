@@ -4,6 +4,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 
 /**
  * Limits how many games are played at once across every search in the JVM.
@@ -15,7 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * instead of leaving the slots idle.</p>
  *
  * <p>At most one game of the large-tree searches runs at a time, whatever the
- * number of slots ({@link #tryAcquireLargeTree}): two of their trees may not fit
+ * number of slots ({@link #acquire}): two of their trees may not fit
  * the heap together. A search takes this permit before its slot, and never
  * waits for it while holding a slot, so the two cannot deadlock.</p>
  *
@@ -85,7 +86,7 @@ public final class GameSlots
      * How many games a single search may have in flight right now. Rounded up,
      * so that the shares add up to at least every slot (e.g. 6 slots, 4 searches:
      * 2 each, not 1 each with 2 slots idle). Extra games beyond the first only
-     * take free slots ({@link #tryAcquire()}), never one a waiting search needs.
+     * take free slots ({@link #tryAcquire}), never one a waiting search needs.
      */
     public int fairShare()
     {
@@ -93,17 +94,56 @@ public final class GameSlots
         return Math.max(1, (totalSlots + active - 1) / active);
     }
 
-    public void acquire() throws InterruptedException
+    /**
+     * Waits for a game slot, and first for the large-tree permit if {@code largeTree}.
+     *
+     * @return false, holding nothing, if {@code cancelled} became true (checked every second)
+     */
+    public boolean acquire(final boolean largeTree, final BooleanSupplier cancelled) throws InterruptedException
     {
-        permits.acquire();
+        if (largeTree && !acquireOne(largeTreePermit, cancelled))
+            return false;
+        boolean acquired = false;
+        try
+        {
+            acquired = acquireOne(permits, cancelled);
+            return acquired;
+        }
+        finally
+        {
+            if (largeTree && !acquired)
+                largeTreePermit.release();
+        }
     }
 
-    /** Non-blocking, but (unlike {@code tryAcquire()}) never jumps ahead of a waiting search. */
-    public boolean tryAcquire()
+    private static boolean acquireOne(final Semaphore semaphore, final BooleanSupplier cancelled)
+        throws InterruptedException
+    {
+        while (!semaphore.tryAcquire(1L, TimeUnit.SECONDS))
+            if (cancelled.getAsBoolean())
+                return false;
+        if (cancelled.getAsBoolean())
+        {
+            semaphore.release();
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Takes a slot (and the large-tree permit if {@code largeTree}) only if free now; unlike
+     * {@code Semaphore.tryAcquire()}, it never jumps ahead of a waiting search.
+     */
+    public boolean tryAcquire(final boolean largeTree)
     {
         try
         {
-            return permits.tryAcquire(0, TimeUnit.SECONDS);
+            if (largeTree && !largeTreePermit.tryAcquire(0L, TimeUnit.SECONDS))
+                return false;
+            final boolean acquired = permits.tryAcquire(0L, TimeUnit.SECONDS);
+            if (largeTree && !acquired)
+                largeTreePermit.release();
+            return acquired;
         }
         catch (final InterruptedException e)
         {
@@ -112,26 +152,11 @@ public final class GameSlots
         }
     }
 
-    /** Waits up to {@code timeout} for a slot (fair: never jumps ahead of a waiting search). */
-    public boolean tryAcquire(final long timeout, final TimeUnit unit) throws InterruptedException
-    {
-        return permits.tryAcquire(timeout, unit);
-    }
-
-    public void release()
+    public void release(final boolean largeTree)
     {
         permits.release();
-    }
-
-    /** Waits up to {@code timeout} for the only large-tree game allowed at once (0: no wait). */
-    public boolean tryAcquireLargeTree(final long timeout, final TimeUnit unit) throws InterruptedException
-    {
-        return largeTreePermit.tryAcquire(timeout, unit);
-    }
-
-    public void releaseLargeTree()
-    {
-        largeTreePermit.release();
+        if (largeTree)
+            largeTreePermit.release();
     }
 
     public ExecutorService gameThreads()

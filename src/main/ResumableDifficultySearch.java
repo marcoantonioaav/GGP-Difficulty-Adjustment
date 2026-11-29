@@ -16,7 +16,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -948,7 +947,7 @@ public final class ResumableDifficultySearch implements AutoCloseable
                 {
                     if (running.isEmpty())
                         acquireSlot();
-                    else if (!tryAcquireSlot())
+                    else if (!slots.tryAcquire(largeTree))
                         break;
                     start(demand);
                 }
@@ -966,63 +965,16 @@ public final class ResumableDifficultySearch implements AutoCloseable
         /** Waits for a game slot; a graceful stop ends the wait (and the search). */
         private void acquireSlot() throws IOException
         {
-            boolean acquired = false;
-            boolean holdsLargeTree = false;
             try
             {
-                if (largeTree)
-                {
-                    while (!slots.tryAcquireLargeTree(1L, TimeUnit.SECONDS))
-                        if (StopRequest.requested())
-                            throw new SearchStoppedException();
-                    holdsLargeTree = true;
-                }
-                while (!slots.tryAcquire(1L, TimeUnit.SECONDS))
-                    if (StopRequest.requested())
-                        throw new SearchStoppedException();
-                if (StopRequest.requested())
-                {
-                    slots.release();
+                if (!slots.acquire(largeTree, StopRequest::requested))
                     throw new SearchStoppedException();
-                }
-                acquired = true;
             }
             catch (final InterruptedException e)
             {
                 Thread.currentThread().interrupt();
                 throw new IOException("Interrupted while waiting for a game slot", e);
             }
-            finally
-            {
-                if (holdsLargeTree && !acquired)
-                    slots.releaseLargeTree();
-            }
-        }
-
-        /** Takes a slot (and the large-tree permit, if this search needs it) only if free now. */
-        private boolean tryAcquireSlot() throws IOException
-        {
-            try
-            {
-                if (largeTree && !slots.tryAcquireLargeTree(0L, TimeUnit.SECONDS))
-                    return false;
-                final boolean acquired = slots.tryAcquire();
-                if (largeTree && !acquired)
-                    slots.releaseLargeTree();
-                return acquired;
-            }
-            catch (final InterruptedException e)
-            {
-                Thread.currentThread().interrupt();
-                throw new IOException("Interrupted while taking a game slot", e);
-            }
-        }
-
-        private void releaseSlot()
-        {
-            slots.release();
-            if (largeTree)
-                slots.releaseLargeTree();
         }
 
         private void start(final Demand demand)
@@ -1042,7 +994,7 @@ public final class ResumableDifficultySearch implements AutoCloseable
                 }
                 finally
                 {
-                    releaseSlot();
+                    slots.release(largeTree);
                 }
             });
             running.put(future, demand);
