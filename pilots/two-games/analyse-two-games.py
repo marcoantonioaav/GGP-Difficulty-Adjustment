@@ -1,12 +1,15 @@
 """Slowdown of each search beside a second game, from run-two-games.ps1's CSV.
 
-    python -I analyse-two-games.py build/pilot-two-games/two-games.csv [build/logs/cpu-load.csv]
+    python -I analyse-two-games.py --limit 5 build/pilot-two-games/two-games.csv [build/logs/cpu-load.csv]
 
 Per search: the mean over positions of log(speed beside / speed alone), where speed is work per search
 CPU-second and each position's value averages its two searches per condition; the 95% interval is a t
 interval over positions (positions are the independent units, the repeats inside one are not). Also the
 CPU share of wall time, GC time and full collections per search second, starved searches, and the mean
-load of CPUs 9 and 11 over the measured windows if the load log is given.
+load of CPUs 9 and 11 per condition if the load log is given.
+
+The verdict follows docs/two-game-pilot.md (fixed before the run): pass if the interval's worst case is at
+most the limit, fail if its best case is above the limit, otherwise not decided. The limit is --limit.
 """
 import csv
 import math
@@ -30,10 +33,12 @@ def loads_between(rows, start_ms, end_ms):
 
 
 def main():
-    data = list(csv.DictReader(open(sys.argv[1], encoding='utf-8-sig')))
+    limit = float(sys.argv[sys.argv.index('--limit') + 1])   # no default: it is set before the run
+    files = [a for i, a in enumerate(sys.argv[1:], 1) if a != '--limit' and sys.argv[i - 1] != '--limit']
+    data = list(csv.DictReader(open(files[0], encoding='utf-8-sig')))
     load_rows = []
-    if len(sys.argv) > 2:
-        for r in csv.reader(open(sys.argv[2], encoding='utf-8-sig')):
+    if len(files) > 1:
+        for r in csv.reader(open(files[1], encoding='utf-8-sig')):
             try:
                 load_rows.append([float(x) for x in r[:14]])
             except ValueError:
@@ -41,8 +46,8 @@ def main():
     by_search = defaultdict(list)
     for r in data:
         by_search[(r['agent'], r['game'], r['load'])].append(r)
-    print('search | beside | positions | slowdown % (95% CI) | worst case % | share alone/beside | '
-          'GC ms per s alone/beside | full GCs alone/beside | starved | CPU 9/11 load beside')
+    print('search | beside | positions | slowdown % (95% CI) | verdict | SD of one pair % | share alone/beside | '
+          'GC ms per s alone/beside | full GCs alone/beside | starved | CPU 9/11 load alone -> beside')
     for (agent, game, load), rows in sorted(by_search.items()):
         speed, share, gc, full, starved = defaultdict(list), defaultdict(list), defaultdict(list), defaultdict(int), 0
         for r in rows:
@@ -62,13 +67,17 @@ def main():
             continue
         mean, half = st.mean(diffs), t95(len(diffs) - 1) * st.stdev(diffs) / math.sqrt(len(diffs))
         slow = [100 * (1 - math.exp(x)) for x in (mean, mean + half, mean - half)]   # estimate, low, high
-        windows = [loads_between(load_rows, float(r['epoch_ms']) - float(r['search_wall_ms']), float(r['epoch_ms']))
-                   for r in rows if r['condition'] == 'B']
-        windows = [w for w in windows if w]
-        cpu = '/'.join(f'{st.mean(w[i] for w in windows):.1f}%' for i in (0, 1)) if windows else '-'
-        print(f'{agent} {game} | {load} | {len(diffs)} | {slow[0]:.1f} ({slow[1]:.1f}..{slow[2]:.1f}) | {slow[2]:.1f} | '
+        cpu = []
+        for condition in 'AB':
+            windows = [w for w in (loads_between(load_rows, float(r['epoch_ms']) - float(r['search_wall_ms']),
+                                                 float(r['epoch_ms']))
+                                   for r in rows if r['condition'] == condition) if w]
+            cpu.append('/'.join(f'{st.mean(w[i] for w in windows):.1f}%' for i in (0, 1)) if windows else '-')
+        pair_sd = 100 * st.stdev(diffs) * math.sqrt(2)   # a position's value averages two pairs
+        verdict = 'PASS' if slow[2] <= limit else 'FAIL' if slow[1] > limit else 'NOT DECIDED'
+        print(f'{agent} {game} | {load} | {len(diffs)} | {slow[0]:.1f} ({slow[1]:.1f}..{slow[2]:.1f}) | {verdict} | {pair_sd:.1f} | '
               f'{st.mean(share["A"]):.2f}/{st.mean(share["B"]):.2f} | {st.mean(gc["A"]):.0f}/{st.mean(gc["B"]):.0f} | '
-              f'{full["A"]}/{full["B"]} | {starved} | {cpu}')
+              f'{full["A"]}/{full["B"]} | {starved} | {cpu[0]} -> {cpu[1]}')
 
 
 main()

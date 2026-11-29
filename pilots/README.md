@@ -12,7 +12,7 @@ cites is copied to `docs/data`.
 | `core-speed/` | search speed on CCX0 vs CCX1 | CoreSpeedBenchmark | [cpu-budget-and-quiet-cores.md](../docs/cpu-budget-and-quiet-cores.md) |
 | `sibling-load/` | search slowdown from a busy SMT sibling, synthetic and real | CoreSpeedBenchmark, SiblingLoad | [cpu-budget-and-quiet-cores.md](../docs/cpu-budget-and-quiet-cores.md) |
 | `tree-memory/` | peak live heap of the big-tree UCT searches | TreeMemoryPilot | (run notes; sets the `big-trees` heap) |
-| `two-games/` | search speed alone vs beside a second game in one JVM (`run-two-games.ps1`, `analyse-two-games.py`) | TwoGamePilot (in this folder), SearchWork (in `gc/`) | [gc-settings.md](../docs/gc-settings.md) |
+| `two-games/` | search speed alone vs beside a second game in one JVM (`run-two-games.ps1`, `analyse-two-games.py`) | TwoGamePilot (in this folder), SearchWork (in `gc/`) | [two-game-pilot.md](../docs/two-game-pilot.md) |
 | `gc/` | JVM garbage-collection settings; per-game GC attribution (`analyse-gc-by-game.py`) | GcPilot, SearchWork (in this folder) | [gc-settings.md](../docs/gc-settings.md) |
 
 **Before rerunning** `core-speed`, `sibling-load` or `tree-memory`: these runners were written for the
