@@ -7,14 +7,17 @@
 # CPUs and takes its place in RAM. One JVM at a time, each registered in the running-jobs registry. The
 # second game is UCT Go (big trees, high allocation), or Minimax Go beside the large-tree searches, which
 # the matrix never pairs with each other. Refuses to start while paused.flag exists and kills the JVM if it
-# appears or if free RAM stays under the floor. Analyse with analyse-two-games.py.
+# appears, if free RAM falls under $KillBelowMb or past $MaxMinutes. While a JVM runs, this script moves itself to
+# 0x3C at Idle, so its checks don't disturb the CPUs being measured. Analyse with analyse-two-games.py.
 param(
     [Parameter(Mandatory = $true)][long]$Mask,
     [ValidateSet("Normal", "AboveNormal")][string]$Priority = "AboveNormal",   # the matrix's
     [int]$Positions = 12,
     [int]$Plies = 60,
     [string]$Only = "",
-    [int]$FloorMb = 2500,
+    [int]$FloorMb = 2600,        # free RAM left after the JVM's declared memory, i.e. at least 3.6 GB free before it
+    [int]$KillBelowMb = 1843,    # free RAM under which the running JVM is stopped (1.8 GB)
+    [int]$MaxMinutes = 90,       # no JVM runs past this; a search cut short has partial rows
     [int]$WaitMinutes = 5
 )
 $ErrorActionPreference = "Stop"
@@ -51,8 +54,10 @@ if (@(Get-CimInstance Win32_Process -Filter "Name like 'java%.exe'" | Where-Obje
 New-Item -ItemType Directory -Force $work | Out-Null
 if (Test-Path $pauseFlag) { Log "paused.flag exists; not starting."; exit 1 }
 $me = [Diagnostics.Process]::GetCurrentProcess()
-$me.ProcessorAffinity = [IntPtr]$Mask   # children inherit the mask and the priority
-$me.PriorityClass = $Priority
+$deadline = (Get-Date).AddMinutes($MaxMinutes)
+function Use-TestCpus { $me.ProcessorAffinity = [IntPtr]$Mask; $me.PriorityClass = $Priority }   # for what it starts
+function Use-QuietCpus { $me.ProcessorAffinity = [IntPtr]0x3C; $me.PriorityClass = "Idle" }
+Use-TestCpus
 if (Test-Path $classes) { Remove-Item (Join-Path $classes "*") -Recurse -Force }
 New-Item -ItemType Directory -Force $classes | Out-Null
 $sources = @((Get-ChildItem "src\main\*.java").FullName) + @((Get-ChildItem "pilots\gc\SearchWork.java").FullName) + @((Join-Path $PSScriptRoot "TwoGamePilot.java"))
@@ -65,6 +70,7 @@ foreach ($search in $searches) {
     $load = if ($largeTree -contains $search) { "MINIMAX:Go.lud" } else { "UCT:Go.lud" }
     $tag = "$($agent.ToLower())-$(($game -replace '\.lud$', '' -replace '[^A-Za-z0-9]+', '-').ToLower())"
     $need = $declaredMb + $FloorMb
+    if ((Get-Date) -ge $deadline) { Log "time limit reached before $search."; exit 2 }
     $waitUntil = (Get-Date).AddMinutes($WaitMinutes)
     while ($true) {
         $launchMutex = Enter-ExperimentLaunch { Test-Path $pauseFlag }
@@ -88,9 +94,11 @@ foreach ($search in $searches) {
     $ticks = $null
     try {
         Log "start ${tag} beside ${load} ($free MB free)"
+        Use-TestCpus
         $p = Start-Process "$jdk\java.exe" -ArgumentList $jvmArgs -NoNewWindow -PassThru `
             -RedirectStandardOutput (Join-Path $work "$tag.out.log") -RedirectStandardError (Join-Path $work "$tag.err.log")
         $null = $p.Handle
+        Use-QuietCpus
         $ticks = Get-ProcessStartTicks $p.Id
         $null = Register-RunningJob $p ($declaredMb / 1024.0) "GGP two-game pilot, $tag"
         Wait-ProcessGrown $p ([long](0.9 * $heapMb * 1MB))
@@ -100,9 +108,9 @@ foreach ($search in $searches) {
     try {
         while (-not $p.WaitForExit(5000)) {
             $free = FreeMb
-            if ((Test-Path $pauseFlag) -or $free -lt 1500) {
+            if ((Test-Path $pauseFlag) -or $free -lt $KillBelowMb -or (Get-Date) -ge $deadline) {
                 Stop-Process -Id $p.Id -Force
-                Log "killed $tag (paused.flag or free memory $free MB): its rows are partial."
+                Log "killed $tag (paused.flag, free memory $free MB or the time limit): its rows are partial."
                 exit 2
             }
         }
