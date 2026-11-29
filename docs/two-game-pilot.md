@@ -52,12 +52,12 @@ single, and the matrix keeps one game at a time.
 | Minimax Reversi (11) | UCT Go | 6.4 (4.7..8.0) | 3.7 | not decided | 1.4/1.2 -> 1.3/1.0 |
 | Minimax Connect Four (11) | UCT Go | 12.5 (0.5..23.1) | 27.1 | not decided | 0.5/1.2 -> 0.7/1.2 |
 
-- The intervals of 11 searches are above 0, so a slowdown of a few percent is the rule (estimates 4.5-7.8% for all
-  but Go, Connect Four and the noisy Xiangqi). The partner was a demanding one: UCT Go (large tree, high allocation) or
-  Minimax Go; milder pairs were not tested.
-- Shorter lines gave fewer positions (7 to 11 instead of 12) in five Minimax searches: English Draughts and
-  International Draughts have few positions left at 60 plies; one position each of Connect Four, Fanorona and Reversi
-  had searches without work (the game was over), which the analysis leaves out.
+- The intervals of 12 of the 13 searches are above 0 (Minimax Xiangqi's is too wide), so a slowdown of a few percent
+  is the rule: estimates 4.5-7.8% for all but UCT Go, Minimax Connect Four and Minimax Xiangqi. The partner was a
+  demanding one (UCT Go: large tree, high allocation; or Minimax Go); milder pairs were not tested.
+- Fewer than 12 positions: in the two draughts the pilot skips positions with a single legal move (7 of 12 left in
+  English, 9 in International); in Connect Four, Fanorona and Reversi the last position is solved within
+  milliseconds, with no measured CPU time, and is left out.
 - Not measured: whether the slowdown changes the agents' strength, and large trees late in a game.
 - An unpinned recursive grep (Azgaar) ran 05:23:52-05:26:09, during UCT Chess, over 7 of its 12 positions; CPU 9
   and 11 stayed below 2% mean. Without those positions its interval is 4.7 (2.4..7.0), n=5, against 4.5 (3.4..5.5) for
