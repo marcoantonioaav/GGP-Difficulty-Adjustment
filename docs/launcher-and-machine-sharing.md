@@ -26,7 +26,29 @@ JVM only if:
 
 - the machine-wide pause flag (`Session Management\paused.flag`) is absent; it waits while the flag exists;
 - free disk on the project drive is at least 2 GB;
+- launch admission passes (below);
 - free RAM is at least: the JVM's peak (heap + 350 MB) + 2.5 GB floor + the reserve for running jobs.
+
+**Launch admission** (`Session Management\launch-admission.md`, user 12-12). The launcher checks the
+machine's ranked waiting list with the coordinator's library (`Session Management\admission\launch-admission.ps1`,
+loaded by `experiment-launch.ps1`). The matrix's lane is `matrix`, rank 2 in `admission\lanes.json`. A JVM
+does not start while a launch of a higher-ranked lane (in practice Risk, rank 1) is waiting. It declares
+10080 min, more than the 10-min backfill limit, so it never backfills past one.
+
+While refused, by admission or by the RAM gate, the launcher keeps one waiting entry,
+`admission\waiting\matrix-<launcher pid>-<n>.json`, refreshed on each 30-s retry, so lower-ranked lanes
+leave it the RAM it waits for. It deletes the entry:
+- when the JVM starts;
+- when a stop is requested before the start;
+- while it waits for disk;
+- while the machine-wide pause lasts.
+
+No queue launches the matrix, so it names no queue and no hold applies. If the library cannot be loaded or
+throws, the launcher logs it once and launches as before admission existed; the RAM gate still applies. The
+GC and two-game pilot runners load the library but don't call it.
+
+Tests: `launcher-tests\test-experiment-launch-admission.ps1` (isolated admission folder and pause flag; no
+JVM).
 
 The reserve is the room running jobs may still grow into:
 
