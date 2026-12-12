@@ -141,3 +141,47 @@ function Wait-ProcessGrown($process, [long]$MinBytes) {
         Start-Sleep -Seconds 1
     }
 }
+
+# Launch admission (D:\Projetos\Session Management\launch-admission.md, user 12-12): inside the mutex, before
+# the RAM gate, a launch also checks the machine's ranked waiting list and its queue's hold. While refused
+# (there, or by the RAM gate) it keeps a waiting entry, so lower-ranked lanes leave it the RAM it waits for.
+# The library is the coordinator's; launchers call it, never a copy. If it cannot be loaded or throws, the
+# launch goes on as before admission existed (the RAM gate still guards memory) and the error is reported
+# through $launchAdmissionError, for the launcher to log.
+$launchAdmissionLibrary = "D:\Projetos\Session Management\admission\launch-admission.ps1"
+$launchAdmissionUnavailable = $null   # why admission is off for this process, or $null
+$launchAdmissionError = $null         # the last error, for the launcher to log and reset
+try { . $launchAdmissionLibrary } catch {
+    $launchAdmissionUnavailable = "could not load ${launchAdmissionLibrary}: $($_.Exception.Message)"
+    $launchAdmissionError = $launchAdmissionUnavailable
+}
+
+function Set-LaunchAdmissionError([string]$Step, $ErrorRecord) {
+    $script:launchAdmissionError = "launch admission ($Step) failed: $($ErrorRecord.Exception.Message)"
+}
+
+# A ticket for one launch of this process, kept across its retries; $null when admission is unavailable.
+function New-LaunchAdmission([string]$Lane, [string]$Name, [double]$DeclaredPeakGb, [double]$ExpectedMinutes) {
+    if ($launchAdmissionUnavailable) { return $null }
+    try { return New-AdmissionTicket -Lane $Lane -Name $Name -DeclaredPeakGB $DeclaredPeakGb -ExpectedMinutes $ExpectedMinutes }
+    catch { Set-LaunchAdmissionError "ticket" $_; return $null }
+}
+
+# $null if the launch may go on to its RAM gate, else the refusal text (pause, its queue's hold, or a
+# higher-ranked launch waiting). Call it while holding the mutex.
+function Test-LaunchAdmission($Ticket) {
+    if ($null -eq $Ticket) { return $null }
+    try { return Test-Admission $Ticket } catch { Set-LaunchAdmissionError "check" $_; return $null }
+}
+
+# After any refusal: writes or refreshes the ticket's waiting entry (the library writes none while paused or held).
+function Set-LaunchAdmissionWaiting($Ticket) {
+    if ($null -eq $Ticket) { return }
+    try { Set-AdmissionWaiting $Ticket } catch { Set-LaunchAdmissionError "waiting entry" $_ }
+}
+
+# After the start, or when giving up or no longer waiting for RAM: deletes the ticket's waiting entry.
+function Clear-LaunchAdmission($Ticket) {
+    if ($null -eq $Ticket) { return }
+    try { Clear-Admission $Ticket } catch { Set-LaunchAdmissionError "clear" $_ }
+}

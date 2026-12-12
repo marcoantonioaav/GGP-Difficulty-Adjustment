@@ -466,10 +466,23 @@ function Wait-JvmWithGuards($process) {
     return ($null -ne $killAt)
 }
 
+# Launch admission (experiment-launch.ps1): one ticket per JVM launch, kept across this launcher's retries
+# (same PID, so its waiting entry and its "since" persist) and cleared once the JVM starts. The JVM runs for
+# days, so any expected time over the backfill limit (10 min) states it; it never backfills.
+$admissionLane = "matrix"
+$admissionExpectedMinutes = 10080
+$admission = $null
+$waitingForAdmission = $false
+function Write-AdmissionErrorLog {
+    if ($launchAdmissionError) { Log "$launchAdmissionError; launching without it (the RAM gate still applies)."; $script:launchAdmissionError = $null }
+}
+
 $restarts = 0
 $waitingForMemory = $false
 $waitingForDisk = $false
 while ($true) {
+    # A paused launch must not block other lanes: drop the waiting entry while the machine-wide pause lasts.
+    if ($admission -and (Test-Path $pauseAllFlag)) { Clear-LaunchAdmission $admission }
     Wait-WhilePausedAll
     $fileMask = Read-AffinityFile
     if ($fileMask -ne 0) {
@@ -485,6 +498,7 @@ while ($true) {
     # launcher deleted the stop file when it started, so one here means a -Stop is in progress.
     if (Test-Path $stopFile) {
         Log "Stop requested before the JVM was launched; not starting it."
+        Clear-LaunchAdmission $admission
         Set-Content -Path $pausedFile -Value "stopped $(Get-Date -Format s)" -Encoding UTF8
         break
     }
@@ -501,12 +515,31 @@ while ($true) {
                 Log "Waiting for disk space: $disk MB free on $projectDrive, need $diskStartMb."
                 $waitingForDisk = $true
             }
+            # Waiting for disk, not for RAM: no waiting entry, so other lanes are not held back for it.
+            Clear-LaunchAdmission $admission
             Exit-ExperimentLaunch $launchMutex; $launchMutex = $null
             $lock.Dispose(); $lock = $null
             Start-Sleep -Seconds 30
             continue
         }
         if ($waitingForDisk) { Log "Disk space available ($disk MB free)."; $waitingForDisk = $false }
+        # Launch admission, before the RAM gate (launch-admission.md): pause, hold, then rank.
+        if ($null -eq $admission) {
+            $admission = New-LaunchAdmission -Lane $admissionLane -Name "ggp-difficulty-matrix-$instance" `
+                -DeclaredPeakGb ($jvmPeakMb / 1024.0) -ExpectedMinutes $admissionExpectedMinutes
+        }
+        $refusal = Test-LaunchAdmission $admission
+        Write-AdmissionErrorLog
+        if ($refusal) {
+            if (-not $waitingForAdmission) { Log "Waiting for launch admission: $refusal"; $waitingForAdmission = $true }
+            Set-LaunchAdmissionWaiting $admission
+            Write-AdmissionErrorLog
+            Exit-ExperimentLaunch $launchMutex; $launchMutex = $null
+            $lock.Dispose(); $lock = $null
+            Start-Sleep -Seconds 30
+            continue
+        }
+        if ($waitingForAdmission) { Log "Launch admitted."; $waitingForAdmission = $false }
         $free = Get-FreeMb
         # Reserve for jobs still below their peaks: every project's registered jobs (running-jobs.md), plus
         # any matrix JVM not in the registry (the local check, kept as the spec asks).
@@ -518,6 +551,8 @@ while ($true) {
                 Log ("Waiting for memory: $free MB free, need {0:F0} (JVM peak ~$jvmPeakMb + $launchHeadroomMb headroom + {1:F0} MB reserve for $($registry.Live) registered jobs + $shortfall MB unregistered matrix JVMs; $($registry.Skipped) unreadable registry entries skipped)." -f $needMb, $registry.ReserveMb)
                 $waitingForMemory = $true
             }
+            Set-LaunchAdmissionWaiting $admission
+            Write-AdmissionErrorLog
             Exit-ExperimentLaunch $launchMutex; $launchMutex = $null
             $lock.Dispose(); $lock = $null
             Start-Sleep -Seconds 30
@@ -533,6 +568,9 @@ while ($true) {
         # Windows PowerShell 5.1 loses a Start-Process -PassThru exit code unless the handle is read while
         # the process runs (seen 2026-11-14: a graceful stop's code 4 read as empty and taken for a crash).
         $null = $p.Handle
+        # Started: this launch no longer waits. The next launch (a restart) gets a new ticket.
+        Clear-LaunchAdmission $admission
+        $admission = $null
         # Registered while the mutex is held, so the next gate on the machine already reserves this JVM's growth.
         $registeredTicks = $null
         try {
