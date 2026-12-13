@@ -16,6 +16,10 @@
 # progress are saved at a move boundary and resume from there; UCT games in progress are replayed.
 # A power loss or crash loses the games in progress. The JVM is restarted automatically if it exits
 # with an error (e.g. out of memory). Logs: build\logs\.
+#
+# An unknown or misspelled argument is refused: without the next line PowerShell ignores it, and
+# "--help" or "-Stauts" would start a matrix.
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [int]$Workers = [Math]::Max(1, [int]([Environment]::ProcessorCount / 2)),
     # Main matrix: 768 MB since 2026-11-11 (small-tree searches only, one game at a time; peaks ~500 MB);
