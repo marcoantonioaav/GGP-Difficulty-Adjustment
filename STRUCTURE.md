@@ -8,7 +8,7 @@ GGP-Difficulty-Adjustment/
 ├── run-matrix.ps1            launcher: starts, stops and reports the experiment matrix (all instances)
 ├── experiment-launch.ps1     launch helpers shared by launchers: machine-wide mutex, running-jobs registry,
 │                             launch admission (ranked waiting list)
-├── launcher-tests/           tests of the launcher scripts (PowerShell; start no JVM)
+├── launcher-tests/           tests of the launcher scripts (PowerShell; never start the matrix)
 ├── sample-cpu-load.ps1       per-CPU load sampler the launcher runs beside the matrix
 ├── resume-experiments.ps1    run at logon by the scheduled task GGP-Difficulty-Resume
 ├── experiment-hooks/         pause/resume hooks called by the machine coordinator (Session Management);

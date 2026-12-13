@@ -88,5 +88,8 @@ and exits, so nothing restarts until someone starts it again.
   `.paused` file.
 - At logon, the scheduled task `GGP-Difficulty-Resume` runs `resume-experiments.ps1`, which calls
   `resume.ps1 -AtLogon`: instances with a `.paused` file stay stopped.
+- A start before sign-in (a second task, at start-up, that needs no sign-in) is planned, not set up.
+  `launcher-tests\test-start-without-sign-in.ps1` tests with dummy processes whether it would work; it asks for
+  administrator rights once and removes its test task.
 - The launcher's exit codes from the JVM: 0 all searches done (`.done`), 4 stopped on request,
   3 only deferred searches left (both write `.paused`); others restart the JVM after 60 s, up to 20 times.
