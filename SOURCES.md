@@ -1,0 +1,55 @@
+# Sources
+
+Papers and documentation consulted for this project, grouped by what they informed. Add every source
+that informed a decision, with what it was used for. The paper should cite only those that support its
+final methods.
+
+*Checked* says how far each entry was verified: **record** means the citation was confirmed in
+bibliographic or secondary sources, and the original was not read. Read the original before citing it.
+
+## Game system
+
+- Piette, É., Soemers, D. J. N. J., Stephenson, M., Sironi, C. F., Winands, M. H. M., & Browne, C.
+  (2020). **Ludii - The Ludemic General Game System.** *ECAI 2020*, Frontiers in Artificial Intelligence
+  and Applications 325, 411-418. https://arxiv.org/abs/1905.05013. The games, UCT and alpha-beta search
+  the experiment builds on (Ludii 1.3.2). Checked: record.
+
+## Sequential testing (docs/difficulty-search.md)
+
+- Wang, S. K., & Tsiatis, A. A. (1987). **Approximately Optimal One-Parameter Boundaries for Group
+  Sequential Trials.** *Biometrics*, 43(1), 193-199. https://doi.org/10.2307/2531959. The shape of the
+  stopping threshold (Delta = 0.25); our critical values come from our own simulation. Checked: record.
+- Pocock, S. J. (1977). **Group Sequential Methods in the Design and Analysis of Clinical Trials.**
+  *Biometrika*, 64(2), 191-199. The constant threshold, Delta = 0.5 in the family above. Checked: record.
+- O'Brien, P. C., & Fleming, T. R. (1979). **A Multiple Testing Procedure for Clinical Trials.**
+  *Biometrics*, 35(3), 549-556. The threshold that is strictest early, Delta = 0. Checked: record.
+- Armitage, P., McPherson, C. K., & Rowe, B. C. (1969). **Repeated Significance Tests on Accumulating
+  Data.** *Journal of the Royal Statistical Society, Series A*, 132(2), 235-244. Testing again and again
+  as data accumulate inflates false positives: the problem with the v7 test. Checked: record.
+- Lan, K. K. G., & DeMets, D. L. (1983). **Discrete Sequential Boundaries for Clinical Trials.**
+  *Biometrika*, 70(3), 659-663. Alpha spending, the more general way to get a threshold that loosens;
+  considered, not used, because our looks are fixed in advance. Checked: record.
+- SAS Institute. **The SEQDESIGN Procedure**, *SAS/STAT User's Guide*.
+  https://support.sas.com/documentation/cdl/en/statug/63962/HTML/default/statug_seqdesign_sect013.htm.
+  Reference for how these boundary families relate.
+
+## Playing strength and thinking time (docs/cpu-budget-and-quiet-cores.md)
+
+Searched on 2026-11-29 for how much strength a small loss of search time costs, when choosing the
+sibling-load limit. None gave a figure that applies here, so the limit does not rest on them.
+
+- Silver, D., et al. (2017). **Mastering Chess and Shogi by Self-Play with a General Reinforcement Learning
+  Algorithm.** https://arxiv.org/abs/1712.01815. Strength against thinking time, MCTS and alpha-beta.
+- Tian, Y., et al. (2019). **ELF OpenGo: An Analysis and Open Reimplementation of AlphaZero.**
+  https://arxiv.org/abs/1902.04522. About 200 Elo per doubling of rollouts in Go.
+- Jones, A. L. (2021). **Scaling Scaling Laws with Board Games.** https://arxiv.org/abs/2104.03113. Hex.
+- Neumann, O., & Gros, C. (2022). **Scaling Laws for a Multi-Agent Reinforcement Learning Model.**
+  https://arxiv.org/abs/2210.00849.
+
+Checked: search summaries only.
+
+## Official game rules (docs/step-caps-and-draw-rules.md)
+
+The draw rules follow the FIDE Laws of Chess, the JSA rules (Shogi), the Asian/Chinese association rules
+(Xiangqi), the WCDF rules (English Draughts) and the FMJD rules (International Draughts). The editions
+and links consulted were not recorded; look them up before citing.
