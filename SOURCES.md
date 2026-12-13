@@ -32,6 +32,16 @@ bibliographic or secondary sources, and the original was not read. Read the orig
 - SAS Institute. **The SEQDESIGN Procedure**, *SAS/STAT User's Guide*.
   https://support.sas.com/documentation/cdl/en/statug/63962/HTML/default/statug_seqdesign_sect013.htm.
   Reference for how these boundary families relate.
+- Pampallona, S., & Tsiatis, A. A. (1994). **Group Sequential Designs for One-Sided and Two-Sided Hypothesis
+  Testing with Provision for Early Stopping in Favor of the Null Hypothesis.** *Journal of Statistical Planning
+  and Inference*, 42, 19-45. https://doi.org/10.1016/0378-3758(94)90187-2. Stopping early when the difference
+  looks small, in the same family of boundaries. Our cut-offs are not taken from it. Checked: record.
+- Lan, K. K. G., Simon, R., & Halperin, M. (1982). **Stochastically Curtailed Tests in Long-Term Clinical
+  Trials.** *Communications in Statistics, Part C: Sequential Analysis*, 1(3), 207-219. Stopping when a
+  significant result has become unlikely. Checked: record.
+- **Design of nonbinding futility analysis in clinical trials.** Vignette of the R package *grpseq*.
+  https://cran.r-project.org/web/packages/grpseq/vignettes/futility_design.html. Non-binding rules keep the
+  false-positive rate and cost power, which has to be evaluated. Checked: search summary.
 - Kahan, B. C., & Morris, T. P. (2012). **Improper analysis of trials randomised using stratified blocks or
   minimisation.** *Statistics in Medicine*, 31(4), 328-340. https://doi.org/10.1002/sim.4431. Balancing groups
   on a factor and then ignoring it in the test makes the test conservative (fewer false positives, less

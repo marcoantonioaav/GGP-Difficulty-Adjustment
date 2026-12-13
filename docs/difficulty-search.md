@@ -41,6 +41,17 @@ The constant comes from simulation (`pilots/comparison-test/calibrate.py`, 200,0
 settings per case): at most 4.8% false positives per comparison over all 25 looks, for every draw
 rate, win rate and first-move advantage tried. It holds only for 50 games and a look every 2.
 
+**Stopping when the settings look alike.** From game 20 on, a comparison also stops as "not different" when
+the weighted statistic is at most n / 50 (n / 100 head to head). In the literature this is a *non-binding
+futility rule*: the critical values are set as if it did not exist, so it can only lower the false
+positives, and what has to be checked is the power it costs. In simulation
+(`pilots/comparison-test/early-stop.py`) that is at most about 3 points, and comparisons of equal settings take
+26-34 games per setting instead of 50. The cut-offs are our own, chosen by that simulation.
+
+**First-player advantage.** Both settings start the same number of games against the same opponent, so the
+advantage favours neither. Ignoring it in the test only makes the test conservative. It does cost power: the
+more often the first player wins whoever plays, the fewer games say anything about the settings.
+
 ## The search
 
 1. Compare 984/16 with 500/500, and 16/984 with 500/500.
@@ -71,13 +82,14 @@ Games per search, from the real search code on simulated players (`pilots/compar
 
 | Draws between equals | Score of 984/16 against 500/500 | Games, median (90th percentile) | Settings found, median |
 |---|---|---|---|
-| any | 0.50 (all equal) | 250 (250) | 1 |
-| none | 0.77 | 300 (424) | 2 |
-| none | 0.92 | 536 (796) | 4 |
-| none | 0.99 | 1100 (1488) | 7 |
-| half | 0.77 | 380 (660) | 3 |
-| half | 0.92 | 820 (1176) | 5 |
-| half | 0.99 | 1824 (2332) | 10 |
+| none | 0.50 (all equal) | 130 (182) | 1 |
+| none | 0.77 | 228 (320) | 2 |
+| none | 0.92 | 416 (632) | 4 |
+| none | 0.99 | 844 (1148) | 6 |
+| half | 0.50 (all equal) | 170 (220) | 1 |
+| half | 0.77 | 332 (560) | 3 |
+| half | 0.92 | 708 (1016) | 5 |
+| half | 0.99 | 1544 (1944) | 10 |
 
 The more the settings differ, the more of them there are to find, and the longer the search.
 
@@ -100,4 +112,6 @@ pairings had a different outcome mix at p < 0.05, where about 2 are expected by 
 - The 5% holds for each comparison, not for a whole search, which makes several.
 - "Not different" means no difference was detected in 50 games against one opponent. It is not proof of
   equal strength, and another opponent might separate the two.
+- In a game where the side that starts decides nearly every result, the pooled mix hides differences between
+  settings. The v7 self-play scores of the first player ranged from 0.28 to 0.74, which is not that extreme.
 - A setting is compared with its neighbours only. That non-neighbours differ is assumed.
