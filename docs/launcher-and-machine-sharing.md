@@ -94,32 +94,9 @@ and exits, so nothing restarts until someone starts it again.
   `.paused` file.
 - At logon, the scheduled task `GGP-Difficulty-Resume` runs `resume-experiments.ps1`, which calls
   `resume.ps1 -AtLogon`: instances with a `.paused` file stay stopped.
-- A start before sign-in is being tested, not set up: see [below](#start-before-sign-in-not-set-up).
+- The matrix does not start before sign-in: tested and dropped on 2026-12-13. A task that needs no sign-in (logon
+  type S4U) runs at high integrity even with RunLevel Limited, and still does when `runas /trustlevel:0x20000`
+  starts the script. The signed-in session then cannot read or re-pin its processes, and scripts that any
+  program can edit would run with more than ordinary rights. The test script is in the Git history (a253a19).
 - The launcher's exit codes from the JVM: 0 all searches done (`.done`), 4 stopped on request,
   3 only deferred searches left (both write `.paused`); others restart the JVM after 60 s, up to 20 times.
-
-## Start before sign-in (not set up)
-
-The logon task needs a sign-in, so after a restart the matrix waits at the sign-in screen. A second task, at
-start-up with logon type S4U (no sign-in, no stored password), would close that gap. Windows gives such a task
-administrator rights even with RunLevel Limited (test of 2026-12-13 14:03). Our scripts can be edited by any
-ordinary program, and the signed-in session could neither see nor re-pin that matrix, so the task must not run
-them directly. Instead it would run only `runas.exe /trustlevel:0x20000`, which starts them with reduced rights.
-
-`launcher-tests\test-start-without-sign-in.ps1` tests this with dummy processes. It asks for administrator rights
-once and removes its test task. **Only if variant A passes every check**, the task can be registered from an
-administrator PowerShell:
-
-```powershell
-$inner = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"D:\Projetos\GGP-Difficulty-Adjustment\resume-experiments.ps1\"'
-$action = New-ScheduledTaskAction -Execute 'C:\Windows\System32\runas.exe' -Argument "/trustlevel:0x20000 `"$inner`"" -WorkingDirectory 'C:\Windows\System32'
-$trigger = New-ScheduledTaskTrigger -AtStartup; $trigger.Delay = 'PT3M'
-$principal = New-ScheduledTaskPrincipal -UserId 'IZAIAS\Izaias' -LogonType S4U -RunLevel Limited
-$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
-Register-ScheduledTask -TaskName 'GGP-Difficulty-Startup' -Action $action -Trigger $trigger -Principal $principal -Settings $settings
-```
-
-To remove it, also as administrator:
-`Unregister-ScheduledTask -TaskName 'GGP-Difficulty-Startup' -Confirm:$false`. The logon task stays as the
-fallback, and both are removed when the experiments end. If only variant B passes, `resume.ps1` and
-`run-matrix.ps1 -Detach` must first start the launcher as a child process instead of through WMI.
