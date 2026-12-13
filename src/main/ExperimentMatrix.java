@@ -407,15 +407,14 @@ public final class ExperimentMatrix
     }
 
     /**
-     * Per search: outcome counts from the starter's perspective, split into
-     * self-play baselines and cross-play, plus the draw rate. A very high draw
-     * rate usually means games hit the max-steps cap.
+     * Per search: outcome counts from the starter's perspective, plus the draw
+     * rate. A very high draw rate usually means games hit the max-steps cap.
      */
     private static void printReport(final List<Job> jobs) throws IOException
     {
         System.out.println();
-        System.out.println(String.format(Locale.ROOT, "%-9s %-28s %6s | %-24s | %-24s | %9s | %s",
-            "Agent", "Game", "Steps", "self-play W/D/L", "cross-play W/D/L", "draw rate",
+        System.out.println(String.format(Locale.ROOT, "%-9s %-28s %6s | %-24s | %9s | %s",
+            "Agent", "Game", "Steps", "starter W/D/L", "draw rate",
             "cut at cap (of games with recorded length) | official-rule draws | length p50/p95/max | search effort per move p5/p50"));
         for (final Job job : jobs)
         {
@@ -423,17 +422,15 @@ public final class ExperimentMatrix
                 ResumableDifficultySearch.peekProgress(job.agentKind, job.gameName, job.settings);
             if (progress == null)
                 continue;
-            final long[] base = new long[3];
-            final long[] cross = new long[3];
+            final long[] counts = new long[3];
             for (final String key : progress.keys())
             {
-                final long[] target = key.startsWith("BASE|") ? base : cross;
                 final ExperimentProgress.OutcomeSeries series = progress.get(key);
                 for (int i = 0; i < series.size(); ++i)
-                    target[series.get(i)]++;
+                    counts[series.get(i)]++;
             }
-            final long total = base[0] + base[1] + base[2] + cross[0] + cross[1] + cross[2];
-            final double drawRate = total == 0 ? 0.0 : 100.0 * (base[1] + cross[1]) / total;
+            final long total = counts[0] + counts[1] + counts[2];
+            final double drawRate = total == 0 ? 0.0 : 100.0 * counts[ExperimentProgress.DRAW] / total;
             final List<Integer> lengths = new ArrayList<Integer>();
             int cut = 0;
             for (final Integer length : progress.gameLengths())
@@ -459,9 +456,9 @@ public final class ExperimentMatrix
                     effort.get((int) Math.floor(0.05 * (effort.size() - 1))),
                     effort.get(effort.size() / 2),
                     job.agentKind == ResumableDifficultySearch.AgentKind.UCT ? "MCTS iterations" : "alpha-beta depth");
-            System.out.println(String.format(Locale.ROOT, "%-9s %-28s %6d | %-24s | %-24s | %8.1f%% | %s | %s",
+            System.out.println(String.format(Locale.ROOT, "%-9s %-28s %6d | %-24s | %8.1f%% | %s | %s",
                 job.agentKind, job.gameName, job.settings.maxSteps,
-                wdl(base), wdl(cross), drawRate, lengthInfo, effortInfo));
+                wdl(counts), drawRate, lengthInfo, effortInfo));
         }
     }
 

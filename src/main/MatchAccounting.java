@@ -7,8 +7,8 @@ import java.util.List;
  *
  * <p>The experiment stores every game's result from the perspective of the
  * agent that was deliberately assigned to move first. This class converts
- * Ludii player IDs into that perspective and updates per-configuration
- * statistics without relying on string parsing.</p>
+ * Ludii player IDs into that perspective without relying on string parsing;
+ * {@link OutcomeTally} turns stored results into each setting's.</p>
  */
 public final class MatchAccounting
 {
@@ -16,14 +16,6 @@ public final class MatchAccounting
     public static final int PLAYER_TWO = 2;
 
     private MatchAccounting() {}
-
-    /** Agent 1 starts games 0, 2, 4, ...; agent 2 starts games 1, 3, 5, ... */
-    public static boolean agent1Starts(final int zeroBasedGameIndex)
-    {
-        if (zeroBasedGameIndex < 0)
-            throw new IllegalArgumentException("zeroBasedGameIndex must be >= 0");
-        return (zeroBasedGameIndex & 1) == 0;
-    }
 
     public static int otherPlayer(final int playerId)
     {
@@ -118,27 +110,5 @@ public final class MatchAccounting
         return perspectiveRank < opponentRank
             ? ExperimentProgress.WIN
             : ExperimentProgress.LOSS;
-    }
-
-    /**
-     * Records an outcome that is encoded from the starter's perspective into
-     * both agents' accumulators.
-     */
-    public static void recordStarterPerspective(
-        final byte starterOutcome,
-        final boolean agent1WasStarter,
-        final CompactTTest.Accumulator agent1,
-        final CompactTTest.Accumulator agent2)
-    {
-        if (agent1WasStarter)
-        {
-            agent1.addOutcome(starterOutcome);
-            agent2.addInvertedOutcome(starterOutcome);
-        }
-        else
-        {
-            agent2.addOutcome(starterOutcome);
-            agent1.addInvertedOutcome(starterOutcome);
-        }
     }
 }

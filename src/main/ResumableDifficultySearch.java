@@ -20,7 +20,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Future;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -85,8 +84,6 @@ public final class ResumableDifficultySearch implements AutoCloseable
 
     public static final class Settings
     {
-        public final float statPValue;
-        public final int statNumGames;
         public final double thinkingTime;
         public final int maxSteps;
         public final float alphaBetaSum;
@@ -100,8 +97,6 @@ public final class ResumableDifficultySearch implements AutoCloseable
         public final boolean officialDrawRules;
 
         public Settings(
-            final float statPValue,
-            final int statNumGames,
             final double thinkingTime,
             final int maxSteps,
             final float alphaBetaSum,
@@ -109,13 +104,11 @@ public final class ResumableDifficultySearch implements AutoCloseable
             final boolean minMaxNormalize,
             final Path checkpointRoot)
         {
-            this(statPValue, statNumGames, thinkingTime, maxSteps, alphaBetaSum,
+            this(thinkingTime, maxSteps, alphaBetaSum,
                 maxIterations, minMaxNormalize, checkpointRoot, false);
         }
 
         public Settings(
-            final float statPValue,
-            final int statNumGames,
             final double thinkingTime,
             final int maxSteps,
             final float alphaBetaSum,
@@ -124,10 +117,6 @@ public final class ResumableDifficultySearch implements AutoCloseable
             final Path checkpointRoot,
             final boolean officialDrawRules)
         {
-            if (statPValue <= 0.0f || statPValue >= 1.0f)
-                throw new IllegalArgumentException("statPValue must be in (0, 1)");
-            if (statNumGames < 2)
-                throw new IllegalArgumentException("statNumGames must be >= 2");
             if (thinkingTime <= 0.0)
                 throw new IllegalArgumentException("thinkingTime must be > 0");
             if (maxSteps <= 0)
@@ -139,8 +128,6 @@ public final class ResumableDifficultySearch implements AutoCloseable
             if (checkpointRoot == null)
                 throw new IllegalArgumentException("checkpointRoot cannot be null");
 
-            this.statPValue = statPValue;
-            this.statNumGames = statNumGames;
             this.thinkingTime = thinkingTime;
             this.maxSteps = maxSteps;
             this.alphaBetaSum = alphaBetaSum;
@@ -153,8 +140,6 @@ public final class ResumableDifficultySearch implements AutoCloseable
         public Settings withMaxSteps(final int newMaxSteps)
         {
             return new Settings(
-                statPValue,
-                statNumGames,
                 thinkingTime,
                 newMaxSteps,
                 alphaBetaSum,
@@ -168,8 +153,6 @@ public final class ResumableDifficultySearch implements AutoCloseable
         public Settings withOfficialDrawRules(final boolean newOfficialDrawRules)
         {
             return new Settings(
-                statPValue,
-                statNumGames,
                 thinkingTime,
                 maxSteps,
                 alphaBetaSum,
@@ -183,14 +166,12 @@ public final class ResumableDifficultySearch implements AutoCloseable
         public static Settings defaults()
         {
             return new Settings(
-                0.05f,
-                50,
                 5.0,
                 300,
                 1000.0f,
                 5,
                 false,
-                Paths.get("difficulty-checkpoints-v7")
+                Paths.get("difficulty-checkpoints-v8")
             );
         }
     }
@@ -215,9 +196,6 @@ public final class ResumableDifficultySearch implements AutoCloseable
     /** Suspended games being continued right now (by identity; see {@link #claimSuspendedGame}). */
     private final Set<SuspendedGame> claimedGames =
         Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<SuspendedGame, Boolean>()));
-
-    private final Set<BetaConfig> noStatisticallyDifferentBigger = new LinkedHashSet<BetaConfig>();
-    private final Set<BetaConfig> noStatisticallyDifferentSmaller = new LinkedHashSet<BetaConfig>();
 
     private ResumableDifficultySearch(
         final AgentKind agentKind,
@@ -343,7 +321,7 @@ public final class ResumableDifficultySearch implements AutoCloseable
             new GameAuditLog(defaultAuditLog(settings)));
     }
 
-    /** build/logs/games-&lt;checkpoint folder&gt;.csv, e.g. games-difficulty-checkpoints-v7.csv. */
+    /** build/logs/games-&lt;checkpoint folder&gt;.csv, e.g. games-difficulty-checkpoints-v8.csv. */
     public static Path defaultAuditLog(final Settings settings)
     {
         return Paths.get("build", "logs", "games-" + settings.checkpointRoot.getFileName() + ".csv");
@@ -492,371 +470,52 @@ public final class ResumableDifficultySearch implements AutoCloseable
             return;
         }
 
-        final float alphaStart = settings.alphaBetaSum / 2.0f;
-        final float betaStart = settings.alphaBetaSum / 2.0f;
-        float alphaStep = settings.alphaBetaSum / 4.0f;
-        float betaStep = settings.alphaBetaSum / 4.0f;
+        final SettingScale scale = new SettingScale(settings.alphaBetaSum, settings.maxIterations);
+        final List<BetaConfig> differentConfigs = new ConfigurationSearch(
+            scale, settings.maxIterations, new SettingComparison(scale, new RecordedGames(), this::log), this::log).run();
+        printFinalConfigurations(differentConfigs);
 
-        final Set<BetaConfig> allConfigs = new LinkedHashSet<BetaConfig>();
-        List<BetaConfig> statisticallyDifferentConfigs = new ArrayList<BetaConfig>();
-
-        final BetaConfig startConfig = new BetaConfig(alphaStart, betaStart);
-        statisticallyDifferentConfigs.add(startConfig);
-        allConfigs.add(startConfig);
-
-        float alpha2 = alphaStart / settings.alphaBetaSum;
-        float alpha2Step = alpha2 / 2.0f;
-        for (int i = 0; i < settings.maxIterations; ++i)
-        {
-            alpha2 += alpha2Step;
-            alpha2Step /= 2.0f;
-        }
-
-        final BetaConfig startConfig2 = new BetaConfig(
-            settings.alphaBetaSum * alpha2,
-            settings.alphaBetaSum * (1.0f - alpha2)
-        );
-        allConfigs.add(startConfig2);
-
-        final boolean startConfig2Different =
-            isStatisticallyDifferentFromNeighbours(statisticallyDifferentConfigs, startConfig2);
-        if (startConfig2Different)
-            statisticallyDifferentConfigs.add(startConfig2);
-
-        final BetaConfig startConfig3 = new BetaConfig(
-            settings.alphaBetaSum * (1.0f - alpha2),
-            settings.alphaBetaSum * alpha2
-        );
-        allConfigs.add(startConfig3);
-
-        final boolean startConfig3Different =
-            isStatisticallyDifferentFromNeighbours(statisticallyDifferentConfigs, startConfig3);
-        if (startConfig3Different)
-            statisticallyDifferentConfigs.add(startConfig3);
-
-        if (!startConfig2Different && !startConfig3Different)
-        {
-            noStatisticallyDifferentBigger.clear();
-            noStatisticallyDifferentSmaller.clear();
-
-            final boolean extremesDifferent = compareConfigs(startConfig2, startConfig3);
-            statisticallyDifferentConfigs = new ArrayList<BetaConfig>();
-            allConfigs.clear();
-
-            if (!extremesDifferent)
-            {
-                log("One statistically different configuration found for start config.");
-                statisticallyDifferentConfigs.add(startConfig2);
-                allConfigs.add(startConfig2);
-            }
-            else
-            {
-                log("Two statistically different configurations found for start config.");
-                statisticallyDifferentConfigs.add(startConfig2);
-                statisticallyDifferentConfigs.add(startConfig3);
-                allConfigs.add(startConfig2);
-                allConfigs.add(startConfig3);
-            }
-        }
-
-        for (int iteration = 0; iteration < settings.maxIterations; ++iteration)
-        {
-            final List<BetaConfig> snapshot =
-                new ArrayList<BetaConfig>(statisticallyDifferentConfigs);
-            boolean newConfigGenerated = false;
-
-            for (final BetaConfig config : snapshot)
-            {
-                printConfigurations("Current statistically different configurations", statisticallyDifferentConfigs);
-
-                final BetaConfig largerAlpha = new BetaConfig(
-                    config.alpha() + alphaStep,
-                    config.beta() - betaStep
-                );
-
-                if (isValid(largerAlpha) && allConfigs.add(largerAlpha))
-                {
-                    if (isStatisticallyDifferentFromNeighbours(statisticallyDifferentConfigs, largerAlpha))
-                    {
-                        statisticallyDifferentConfigs.add(largerAlpha);
-                        newConfigGenerated = true;
-                    }
-                }
-
-                final BetaConfig smallerAlpha = new BetaConfig(
-                    config.alpha() - alphaStep,
-                    config.beta() + betaStep
-                );
-
-                if (isValid(smallerAlpha) && allConfigs.add(smallerAlpha))
-                {
-                    if (isStatisticallyDifferentFromNeighbours(statisticallyDifferentConfigs, smallerAlpha))
-                    {
-                        statisticallyDifferentConfigs.add(smallerAlpha);
-                        newConfigGenerated = true;
-                    }
-                }
-            }
-
-            if (!newConfigGenerated)
-            {
-                log("No new config generated.");
-                break;
-            }
-
-            alphaStep /= 2.0f;
-            betaStep /= 2.0f;
-        }
-
-        printConfigurations("All generated configurations", new ArrayList<BetaConfig>(allConfigs));
-        printFinalConfigurations(statisticallyDifferentConfigs);
-
-        progress.markSearchComplete(statisticallyDifferentConfigs);
+        progress.markSearchComplete(differentConfigs);
         checkpointStore.save(progress);
         log("Final state checkpointed. Total completed games: " + progress.completedGames());
     }
 
-    private boolean isValid(final BetaConfig config)
-    {
-        return config.alpha() < settings.alphaBetaSum
-            && config.alpha() > 0.0f
-            && config.beta() < settings.alphaBetaSum
-            && config.beta() > 0.0f;
-    }
-
-    private boolean isStatisticallyDifferentFromNeighbours(
-        final List<BetaConfig> statisticallyDifferentConfigs,
-        final BetaConfig currentConfig) throws IOException
-    {
-        log("Current config: " + currentConfig);
-
-        final BetaConfig smallestBigger = findSmallestConfigBiggerThan(
-            statisticallyDifferentConfigs,
-            currentConfig
-        );
-        final BetaConfig biggestSmaller = findBiggestConfigSmallerThan(
-            statisticallyDifferentConfigs,
-            currentConfig
-        );
-
-        if (smallestBigger == null && biggestSmaller == null)
-            return false;
-
-        // Preserve the original pruning behaviour.
-        if (smallestBigger != null)
-        {
-            if (noStatisticallyDifferentBigger.contains(currentConfig)
-                || noStatisticallyDifferentSmaller.contains(smallestBigger))
-            {
-                return false;
-            }
-        }
-
-        if (biggestSmaller != null)
-        {
-            if (noStatisticallyDifferentSmaller.contains(currentConfig)
-                || noStatisticallyDifferentBigger.contains(biggestSmaller))
-            {
-                return false;
-            }
-        }
-
-        boolean smallestDiff = true;
-        boolean biggestDiff = true;
-
-        if (smallestBigger != null)
-        {
-            log("Smallest config bigger than current config: " + smallestBigger);
-            smallestDiff = compareConfigs(currentConfig, smallestBigger);
-            if (!smallestDiff)
-            {
-                noStatisticallyDifferentBigger.add(currentConfig);
-                noStatisticallyDifferentSmaller.add(smallestBigger);
-            }
-        }
-
-        if (biggestSmaller != null)
-        {
-            log("Biggest config smaller than current config: " + biggestSmaller);
-            biggestDiff = compareConfigs(currentConfig, biggestSmaller);
-            if (!biggestDiff)
-            {
-                noStatisticallyDifferentSmaller.add(currentConfig);
-                noStatisticallyDifferentBigger.add(biggestSmaller);
-            }
-        }
-
-        return smallestDiff && biggestDiff;
-    }
-
     /**
-     * Preserves the original comparison direction:
-     * currentConfig supplies the base/self-play distribution and neighbourConfig
-     * is the other policy used in the cross-play distribution.
+     * This search's games, played as the comparisons ask for them and kept in
+     * the checkpoint: a game once recorded is never played again.
      */
-    private boolean compareConfigs(
-        final BetaConfig currentConfig,
-        final BetaConfig neighbourConfig) throws IOException
+    private final class RecordedGames implements SettingComparison.GameSource
     {
-        // Both self-play baselines are fixed-size and independent, so their
-        // missing games can be played concurrently.
-        log("Checking base distributions for: " + currentConfig + " and " + neighbourConfig);
-        final List<Demand> baseDemands = new ArrayList<Demand>();
-        addBaseDemands(baseDemands, currentConfig);
-        addBaseDemands(baseDemands, neighbourConfig);
-        int missing = 0;
-        for (final Demand demand : baseDemands)
-            missing += demand.missing();
-        log(missing == 0 ? "Base distributions already exist." : "Generating " + missing + " base games.");
-        new GameBatch().playAll(baseDemands);
+        private final GameBatch batch = new GameBatch();
 
-        final CompactTTest.Accumulator currentBase = baseDistribution(currentConfig);
-        final CompactTTest.Accumulator neighbourBase = baseDistribution(neighbourConfig);
-
-        return crossPlayUntilStatisticallyDifferent(
-            neighbourConfig,
-            currentConfig,
-            neighbourBase,
-            currentBase,
-            settings.statNumGames,
-            2
-        );
-    }
-
-    private void addBaseDemands(final List<Demand> demands, final BetaConfig config)
-    {
-        final String key12 = baseKey(config, "starter-copy-a");
-        final String key21 = baseKey(config, "starter-copy-b");
-        demands.add(new Demand(key12, (settings.statNumGames + 1) / 2, config, config));
-        demands.add(new Demand(key21, settings.statNumGames / 2, config, config));
-    }
-
-    /**
-     * Self-play baseline, from the perspective of one copy of the policy: it
-     * starts the starter-copy-a games and follows in the starter-copy-b games.
-     * Outcomes are stored from the starter's perspective, so the b series is
-     * inverted. This makes the baseline seat-balanced like the cross-play
-     * series it is compared with, so a first-move advantage cancels out.
-     */
-    private CompactTTest.Accumulator baseDistribution(final BetaConfig config)
-    {
-        final int firstSeatGames = (settings.statNumGames + 1) / 2;
-        final int secondSeatGames = settings.statNumGames / 2;
-        final CompactTTest.Accumulator accumulator = new CompactTTest.Accumulator();
-        addDirect(accumulator, progress.getOrCreate(baseKey(config, "starter-copy-a")), firstSeatGames);
-        addInverted(accumulator, progress.getOrCreate(baseKey(config, "starter-copy-b")), secondSeatGames);
-        return accumulator;
-    }
-
-    /**
-     * Sequential cross-play test. Existing outcomes are consumed first. Starter
-     * identity alternates globally (agent 1, agent 2, agent 1, ...), including
-     * across checkpoint resumes.
-     *
-     * <p>When this search has more than one game slot, the next few games are
-     * played ahead of time. The test still consumes outcomes strictly in order
-     * and stops at exactly the same point as a one-game-at-a-time run would on
-     * the same outcome series; games played beyond that point are kept in the
-     * checkpoint.</p>
-     */
-    private boolean crossPlayUntilStatisticallyDifferent(
-        final BetaConfig agent1,
-        final BetaConfig agent2,
-        final CompactTTest.Accumulator baseForAgent1,
-        final CompactTTest.Accumulator baseForAgent2,
-        final int numGames,
-        final int numGamesStep) throws IOException
-    {
-        if (numGamesStep <= 0)
-            throw new IllegalArgumentException("numGamesStep must be > 0");
-
-        log("Performing statistical test.");
-        log("Agent 1: " + describeAgent(agent1));
-        log("Agent 2: " + describeAgent(agent2));
-
-        final Demand agent1Starts = new Demand(crossKey(agent1, agent2, "agent1-starts"), 0, agent1, agent2);
-        final Demand agent2Starts = new Demand(crossKey(agent1, agent2, "agent2-starts"), 0, agent2, agent1);
-
-        final CompactTTest.Accumulator agent1Perspective = new CompactTTest.Accumulator();
-        final CompactTTest.Accumulator agent2Perspective = new CompactTTest.Accumulator();
-
-        final GameBatch batch = new GameBatch();
-        try
+        @Override
+        public void playUntil(final List<Pairing> pairings, final int games) throws IOException
         {
-            for (int gameIndex = 0; gameIndex < numGames; ++gameIndex)
+            final Demand[] demands = new Demand[2 * pairings.size()];
+            // With more than one game slot, the next looks' games are started ahead of time. The
+            // comparison still reads outcomes in order; games it does not need stay in the checkpoint.
+            final int ahead = (slots.fairShare() - 1 + demands.length - 1) / demands.length;
+            final int target = Math.min(SequentialDifferenceTest.MAX_GAMES / 2, games / 2 + ahead);
+            for (int i = 0; i < pairings.size(); ++i)
             {
-                final boolean agent1StartsNow = MatchAccounting.agent1Starts(gameIndex);
-                final Demand demand = agent1StartsNow ? agent1Starts : agent2Starts;
-
-                while (demand.series.size() <= demand.consumed)
-                {
-                    // Look ahead: what game indices gameIndex .. gameIndex+window-1 need.
-                    final int window = slots.fairShare();
-                    int needA = agent1Starts.consumed;
-                    int needB = agent2Starts.consumed;
-                    for (int g = gameIndex; g < numGames && g < gameIndex + window; ++g)
-                    {
-                        if (MatchAccounting.agent1Starts(g))
-                            needA++;
-                        else
-                            needB++;
-                    }
-                    agent1Starts.target = Math.max(agent1Starts.target, needA);
-                    agent2Starts.target = Math.max(agent2Starts.target, needB);
-                    batch.fillAndWaitForOne(agent1Starts, agent2Starts);
-                }
-
-                final byte starterOutcome = demand.series.get(demand.consumed);
-                demand.consumed++;
-
-                MatchAccounting.recordStarterPerspective(
-                    starterOutcome,
-                    agent1StartsNow,
-                    agent1Perspective,
-                    agent2Perspective
-                );
-
-                final int gamesConsumed = gameIndex + 1;
-                final boolean testNow =
-                    gamesConsumed % numGamesStep == 0 || gamesConsumed == numGames;
-                if (!testNow)
-                    continue;
-
-                // A sample with zero variance (e.g. the first two cross-play games
-                // both won) makes the Welch test wildly overconfident, so such an
-                // interim look is skipped and more games are played. The final
-                // look always tests.
-                final boolean finalLook = gamesConsumed == numGames;
-                final float pValue1 = interimPValue(baseForAgent1, agent1Perspective, finalLook);
-                final float pValue2 = interimPValue(baseForAgent2, agent2Perspective, finalLook);
-
-                if (pValue1 < settings.statPValue || pValue2 < settings.statPValue)
-                {
-                    if (pValue1 < settings.statPValue)
-                        log("P value statistically significant for agent 1: " + pValue1);
-                    if (pValue2 < settings.statPValue)
-                        log("P value statistically significant for agent 2: " + pValue2);
-                    return true;
-                }
+                demands[2 * i] = demand(pairings.get(i), true, target);
+                demands[2 * i + 1] = demand(pairings.get(i), false, target);
             }
-
-            return false;
+            batch.playUntil(games / 2, demands);
         }
-        finally
+
+        private Demand demand(final Pairing pairing, final boolean higherStarts, final int target)
         {
-            // Games played ahead may still be running; keep their outcomes.
-            batch.drain();
+            return new Demand(pairing.seriesKey(agentKind, gameName, higherStarts), target,
+                higherStarts ? pairing.higher() : pairing.lower(),
+                higherStarts ? pairing.lower() : pairing.higher());
         }
-    }
 
-    private static float interimPValue(
-        final CompactTTest.Accumulator base,
-        final CompactTTest.Accumulator cross,
-        final boolean finalLook)
-    {
-        if (!finalLook && (base.sampleVariance() == 0.0 || cross.sampleVariance() == 0.0))
-            return 1.0f;
-        return CompactTTest.pValue(base, cross);
+        @Override
+        public byte outcome(final Pairing pairing, final boolean higherStarts, final int index)
+        {
+            return progress.getOrCreate(pairing.seriesKey(agentKind, gameName, higherStarts)).get(index);
+        }
     }
 
     /** An outcome series that should reach {@code target} games. */
@@ -868,7 +527,6 @@ public final class ResumableDifficultySearch implements AutoCloseable
         final BetaConfig follower;
         int target;
         int inFlight;
-        int consumed;
         /** Tickets of started games, in start order. */
         final ArrayDeque<Integer> startOrder = new ArrayDeque<Integer>();
         /** Finished games waiting for an earlier-started game of this series. */
@@ -908,30 +566,33 @@ public final class ResumableDifficultySearch implements AutoCloseable
         private final Map<Integer, SuspendedGame> continuedByTicket = new HashMap<Integer, SuspendedGame>();
         private int nextTicket;
 
-        /** Plays until every demand has reached its target. */
-        void playAll(final List<Demand> demands) throws IOException
+        /** Plays until every demand's series holds at least {@code games} games (its target or fewer). */
+        void playUntil(final int games, final Demand... demands) throws IOException
         {
-            final Demand[] array = demands.toArray(new Demand[0]);
             try
             {
-                while (true)
+                while (!allReached(games, demands))
                 {
-                    boolean anyMissing = false;
-                    for (final Demand demand : array)
-                        anyMissing |= demand.missing() > 0;
-                    if (!anyMissing && running.isEmpty())
-                        return;
                     // Graceful stop: running games end at their next move boundary and are
                     // saved or dropped by record(); then the search ends.
                     if (StopRequest.requested() && running.isEmpty())
                         throw new SearchStoppedException();
-                    fillAndWaitForOne(array);
+                    fillAndWaitForOne(demands);
                 }
             }
             finally
             {
+                // Games started ahead may still be running; keep their outcomes.
                 drain();
             }
+        }
+
+        private boolean allReached(final int games, final Demand[] demands)
+        {
+            for (final Demand demand : demands)
+                if (demand.series.size() < games)
+                    return false;
+            return true;
         }
 
         /**
@@ -1282,86 +943,19 @@ public final class ResumableDifficultySearch implements AutoCloseable
             + " beta:" + config.beta();
     }
 
-    private static BetaConfig findSmallestConfigBiggerThan(
-        final List<BetaConfig> configs,
-        final BetaConfig current)
-    {
-        BetaConfig smallest = null;
-        for (final BetaConfig config : configs)
-        {
-            if (config.alpha() > current.alpha()
-                && (smallest == null || config.alpha() < smallest.alpha()))
-            {
-                smallest = config;
-            }
-        }
-        return smallest;
-    }
-
-    private static BetaConfig findBiggestConfigSmallerThan(
-        final List<BetaConfig> configs,
-        final BetaConfig current)
-    {
-        BetaConfig biggest = null;
-        for (final BetaConfig config : configs)
-        {
-            if (config.alpha() < current.alpha()
-                && (biggest == null || config.alpha() > biggest.alpha()))
-            {
-                biggest = config;
-            }
-        }
-        return biggest;
-    }
-
-    private static void addInverted(
-        final CompactTTest.Accumulator accumulator,
-        final ExperimentProgress.OutcomeSeries series,
-        final int count)
-    {
-        for (int i = 0; i < count; ++i)
-            accumulator.addInvertedOutcome(series.get(i));
-    }
-
-    private static void addDirect(
-        final CompactTTest.Accumulator accumulator,
-        final ExperimentProgress.OutcomeSeries series,
-        final int count)
-    {
-        for (int i = 0; i < count; ++i)
-            accumulator.addOutcome(series.get(i));
-    }
-
-    private String baseKey(final BetaConfig config, final String direction)
-    {
-        return "BASE|" + agentKind + "|" + gameName + "|" + config.stableKey() + "|" + direction;
-    }
-
-    private String crossKey(
-        final BetaConfig agent1,
-        final BetaConfig agent2,
-        final String direction)
-    {
-        return "CROSS|" + agentKind + "|" + gameName
-            + "|" + agent1.stableKey()
-            + "|" + agent2.stableKey()
-            + "|" + direction;
-    }
-
     /**
-     * v7: thinking time is a CPU-time budget on the search thread (see
-     * {@link SearchCpuMeter}), and games whose SMT siblings were busy are
-     * replayed (see {@link CoreLoadMonitor}); otherwise as v5 (seat-balanced
-     * self-play baseline; interim looks skipped when a sample has zero
-     * variance). v6 had the CPU budget only; v5 and earlier used a wall-clock
-     * budget. Neither is comparable.
+     * v8: settings are compared through shared opponents, never by self-play
+     * ({@link SettingComparison}), with a group-sequential test
+     * ({@link SequentialDifferenceTest}). Games are played as in v7: thinking
+     * time is a CPU-time budget on the search thread ({@link SearchCpuMeter}),
+     * and games whose SMT siblings were busy are replayed ({@link CoreLoadMonitor}).
      */
     static String experimentSignature(
         final AgentKind kind,
         final String gameName,
         final Settings settings)
     {
-        return experimentSignature("v7-cpu-time-budget-quiet-siblings", kind, gameName, settings)
+        return experimentSignature("v8-shared-opponents", kind, gameName, settings)
             + "|max-sibling-load=" + CoreLoadMonitor.MAX_MEAN_SIBLING_LOAD
             + (kind == AgentKind.MINIMAX ? "|minimax-values=rescaled-0.8" : "")
             + (drawRules(gameName, settings) != null ? "|draw-rules=" + OfficialDrawRules.VERSION : "");
@@ -1376,8 +970,8 @@ public final class ResumableDifficultySearch implements AutoCloseable
         return version
             + "|agent=" + kind
             + "|game=" + gameName
-            + "|p=" + Float.toHexString(settings.statPValue)
-            + "|n=" + settings.statNumGames
+            + "|p=" + Float.toHexString(SequentialDifferenceTest.FALSE_POSITIVE_RATE)
+            + "|n=" + SequentialDifferenceTest.MAX_GAMES
             + "|thinking=" + Double.toHexString(settings.thinkingTime)
             + "|steps=" + settings.maxSteps
             + "|sum=" + Float.toHexString(settings.alphaBetaSum)
