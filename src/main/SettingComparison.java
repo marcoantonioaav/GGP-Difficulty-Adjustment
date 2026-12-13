@@ -46,14 +46,15 @@ public final class SettingComparison implements ConfigurationSearch.Comparison
         final List<Pairing> pairings = Arrays.asList(Pairing.of(a, opponent), Pairing.of(b, opponent));
         final OutcomeTally tallyA = new OutcomeTally();
         final OutcomeTally tallyB = new OutcomeTally();
-        boolean different = false;
-        while (!different && tallyA.games() < SequentialDifferenceTest.MAX_GAMES)
+        boolean different;
+        do
         {
             games.playUntil(pairings, tallyA.games() + SequentialDifferenceTest.LOOK_EVERY);
             addNextLook(tallyA, pairings.get(0), a);
             addNextLook(tallyB, pairings.get(1), b);
             different = SequentialDifferenceTest.mixesDiffer(tallyA, tallyB);
         }
+        while (!different && !SequentialDifferenceTest.mixesAlike(tallyA, tallyB));
         logDecision(different, a, b, tallyA + " and " + tallyB, SequentialDifferenceTest.mixStatistic(tallyA, tallyB));
         return different;
     }
@@ -64,13 +65,14 @@ public final class SettingComparison implements ConfigurationSearch.Comparison
         log.accept("Comparing " + a + " and " + b + " head to head.");
         final Pairing pairing = Pairing.of(a, b);
         final OutcomeTally tally = new OutcomeTally();
-        boolean different = false;
-        while (!different && tally.games() < SequentialDifferenceTest.MAX_GAMES)
+        boolean different;
+        do
         {
             games.playUntil(Collections.singletonList(pairing), tally.games() + SequentialDifferenceTest.LOOK_EVERY);
             addNextLook(tally, pairing, a);
             different = SequentialDifferenceTest.headToHeadDiffers(tally);
         }
+        while (!different && !SequentialDifferenceTest.headToHeadAlike(tally));
         logDecision(different, a, b, tally.toString(), SequentialDifferenceTest.headToHeadStatistic(tally));
         return different;
     }

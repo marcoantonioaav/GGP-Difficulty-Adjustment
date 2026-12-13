@@ -972,6 +972,7 @@ public final class ResumableDifficultySearch implements AutoCloseable
             + "|game=" + gameName
             + "|p=" + Float.toHexString(SequentialDifferenceTest.FALSE_POSITIVE_RATE)
             + "|n=" + SequentialDifferenceTest.MAX_GAMES
+            + "|alike-from=" + SequentialDifferenceTest.ALIKE_FROM_GAMES
             + "|thinking=" + Double.toHexString(settings.thinkingTime)
             + "|steps=" + settings.maxSteps
             + "|sum=" + Float.toHexString(settings.alphaBetaSum)

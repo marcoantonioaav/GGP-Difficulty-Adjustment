@@ -7,6 +7,11 @@ package main;
  * (Wang-Tsiatis boundary, Delta = 0.25): the statistic is weighted by
  * sqrt(games / {@value #MAX_GAMES}) and compared with one constant.
  *
+ * <p>From game {@value #ALIKE_FROM_GAMES} on, a comparison also stops, as not different, when the
+ * two settings look clearly alike: its weighted statistic is at most a small
+ * constant times games / {@value #MAX_GAMES}. That can only lower the false positives; it costs a few
+ * points of power at most.</p>
+ *
  * <p>The constants keep the false positives over all looks of one comparison
  * at or below 5% for every draw rate and first-move advantage simulated by
  * {@code pilots/comparison-test/calibrate.py}. They hold only for this number
@@ -21,6 +26,11 @@ public final class SequentialDifferenceTest
 
     static final double CRITICAL_MIX = 7.4;
     static final double CRITICAL_HEAD_TO_HEAD = 5.2;
+
+    /** First look at which a comparison may stop because the settings look alike. */
+    public static final int ALIKE_FROM_GAMES = 20;
+    static final double ALIKE_MIX = 1.0;
+    static final double ALIKE_HEAD_TO_HEAD = 0.5;
 
     private SequentialDifferenceTest() {}
 
@@ -43,6 +53,25 @@ public final class SequentialDifferenceTest
     public static boolean headToHeadDiffers(final OutcomeTally a)
     {
         return reaches(headToHeadStatistic(a), CRITICAL_HEAD_TO_HEAD);
+    }
+
+    /** For the test of {@link #mixesDiffer}: is it pointless to play on, or are the games used up? */
+    public static boolean mixesAlike(final OutcomeTally a, final OutcomeTally b)
+    {
+        return isAlike(mixStatistic(a, b), ALIKE_MIX, a.games());
+    }
+
+    /** For the test of {@link #headToHeadDiffers}: is it pointless to play on, or are the games used up? */
+    public static boolean headToHeadAlike(final OutcomeTally a)
+    {
+        return isAlike(headToHeadStatistic(a), ALIKE_HEAD_TO_HEAD, a.games());
+    }
+
+    /** Meant for a statistic that does not reach its critical value. */
+    private static boolean isAlike(final double statistic, final double limit, final int games)
+    {
+        return games >= MAX_GAMES
+            || games >= ALIKE_FROM_GAMES && statistic <= limit * games / MAX_GAMES + 1e-4;
     }
 
     /** Weighted chi-squared of two equally large samples: the sum of (x - y)^2 / (x + y). */

@@ -183,7 +183,7 @@ public final class SharedOpponentSearchSelfTest
     {
         final SimulatedGames games = new SimulatedGames(fixed(0.0, 1.0), 2L);
         TestSupport.assertTrue("984.375".equals(search(games)), "SO-011 all draws: one setting");
-        TestSupport.assertEquals(250L, games.played, "SO-012 five pairings of 50 games");
+        TestSupport.assertEquals(100L, games.played, "SO-012 five pairings, each stopped as alike at 20 games");
     }
 
     private static void testExtremesDifferOnlyFromEachOther() throws IOException
@@ -244,12 +244,13 @@ public final class SharedOpponentSearchSelfTest
         for (int i = 0; i < 20000; ++i)
         {
             final OutcomeTally tally = new OutcomeTally();
-            boolean different = false;
-            while (!different && tally.games() < SequentialDifferenceTest.MAX_GAMES)
+            boolean different;
+            do
             {
                 addLook(tally, random, new double[] { 0.5, 0.0 });
                 different = SequentialDifferenceTest.headToHeadDiffers(tally);
             }
+            while (!different && !SequentialDifferenceTest.headToHeadAlike(tally));
             wrong += different ? 1 : 0;
         }
         TestSupport.assertTrue(wrong / 20000.0 <= 0.055, "SO-020 head-to-head false positives: " + wrong / 20000.0);
@@ -263,13 +264,14 @@ public final class SharedOpponentSearchSelfTest
         {
             final OutcomeTally a = new OutcomeTally();
             final OutcomeTally b = new OutcomeTally();
-            boolean found = false;
-            while (!found && a.games() < SequentialDifferenceTest.MAX_GAMES)
+            boolean found;
+            do
             {
                 addLook(a, random, mixA);
                 addLook(b, random, mixB);
                 found = SequentialDifferenceTest.mixesDiffer(a, b);
             }
+            while (!found && !SequentialDifferenceTest.mixesAlike(a, b));
             different += found ? 1 : 0;
         }
         final double rate = different / 20000.0;
