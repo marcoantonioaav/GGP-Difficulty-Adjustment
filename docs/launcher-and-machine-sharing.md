@@ -17,6 +17,10 @@ Both run detached at AboveNormal with one worker. `experiment-hooks\resume.ps1` 
 settings; CPU masks come from `build\logs\<instance>.affinity`. The CPU load sampler
 (`sample-cpu-load.ps1`, CPUs 0xC0) logs the cores' load; the launcher starts it and restarts it if it dies.
 
+`run-matrix.ps1` refuses an unknown, misspelled or positional argument instead of ignoring it and starting a
+matrix. `launcher-tests\test-run-matrix-arguments.ps1` checks this and every call form the hooks use, on a
+temporary copy without sources (no JVM, no launch lock).
+
 ## Launch gate
 
 Before starting a JVM, the launcher holds `build\logs\launch.lock` and the machine-wide named mutex

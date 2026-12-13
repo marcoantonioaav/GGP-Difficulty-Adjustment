@@ -79,10 +79,9 @@ try {
 } finally {
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
 }
-# run-matrix.ps1 must still parse, and refuse unknown arguments instead of starting a matrix.
+# run-matrix.ps1 must still parse.
 $tokens = $null; $errors = $null
-$ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $ProjectDir "run-matrix.ps1"), [ref]$tokens, [ref]$errors)
+$null = [Management.Automation.Language.Parser]::ParseFile((Join-Path $ProjectDir "run-matrix.ps1"), [ref]$tokens, [ref]$errors)
 Check "run-matrix.ps1 parses" ($errors.Count -eq 0)
-Check "run-matrix.ps1 refuses unknown arguments" (@($ast.ParamBlock.Attributes.TypeName.Name) -contains "CmdletBinding")
 Write-Output "$failures failure(s)"
 exit $failures
