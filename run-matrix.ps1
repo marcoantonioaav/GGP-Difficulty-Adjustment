@@ -97,6 +97,19 @@ function Find-MatrixJvm {
             (Test-ThisInstance $_.CommandLine) }
 }
 
+# A process whose command line Windows will not show cannot be ruled out as this matrix's JVM (the resume
+# before sign-in runs in another session). Any java process like that, still there after $Seconds s (one just
+# starting or exiting is unreadable for a moment), is returned, so callers refuse instead of assuming that
+# nothing runs. Launchers need no such check: they hold the instance lock.
+function Find-UnreadableJava([int]$Seconds = 5) {
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while ($true) {
+        $unreadable = @(Get-CimInstance Win32_Process -Filter "Name like 'java%.exe'" | Where-Object { -not $_.CommandLine })
+        if ($unreadable.Count -eq 0 -or (Get-Date) -ge $deadline) { return $unreadable }
+        Start-Sleep -Milliseconds 500
+    }
+}
+
 # Graceful stop (pause contract of D:\Projetos\Session Management, 2026-11-14): -Stop creates this file;
 # the JVM (--stop-file) stops every game at its next move boundary, saves the Minimax games in progress
 # (they resume from that ply), drops the UCT ones (replayed: their reused search tree cannot be saved;
@@ -192,6 +205,11 @@ if ($Stop) {
         Log "Could not stop $instance."
         exit 1
     }
+    $unreadable = @(Find-UnreadableJava)
+    if ($unreadable.Count -gt 0) {
+        Log "Cannot tell whether $instance stopped: the command line of java PID $(($unreadable | ForEach-Object ProcessId) -join ', ') is unreadable."
+        exit 1
+    }
     Log "Stopped by -Stop; not resumed at logon until the next start."
     exit $code
 }
@@ -229,6 +247,23 @@ if ($Status -or $Report) {
     exit $(if ($null -eq $LASTEXITCODE) { 1 } else { $LASTEXITCODE })
 }
 
+# One launcher per instance, across sign-in sessions (the logon task and a start-up task can run this within
+# seconds of each other): an OS file lock held until this process ends, released even if it is killed. Taken
+# before anything is changed; a second launcher would empty the classes folder of the running JVM.
+function Enter-InstanceLock {
+    try { return [IO.File]::Open((Join-Path $logDir "$instance.instance.lock"), 'OpenOrCreate', 'ReadWrite', 'None') } catch { return $null }
+}
+$instanceLock = Enter-InstanceLock
+if ($null -eq $instanceLock) {
+    Log "Another launcher of instance $instance holds its lock; this one (PID $PID) exits."
+    exit 5
+}
+$unreadable = @(Find-UnreadableJava)
+if ($unreadable.Count -gt 0) {
+    Log "Not starting: the command line of java PID $(($unreadable | ForEach-Object ProcessId) -join ', ') is unreadable, so it could be this instance's JVM."
+    exit 6
+}
+
 # The old one-experiment entry points write the same checkpoints.
 # (java.exe running those classes only: a javac compiling BinarySearchAutoDifficultyAdjustment.java is not one.)
 $old = Get-CimInstance Win32_Process -Filter "Name='java.exe' OR Name='javaw.exe'" |
@@ -241,7 +276,13 @@ if (Find-MatrixJvm) { throw "This ExperimentMatrix instance ($instance) is alrea
 # Nor may a second launcher of this instance run: both would empty and rebuild the same classes folder
 # (each instance has its own: build\classes for "matrix", build\classes-<instance> for the others).
 # A -Detach, -Status or -Report call of this script is not a launcher.
-$otherLaunchers = @(Find-Launchers | Where-Object { $_.CommandLine -notmatch '\s-(Detach|Status|Report)\b' })
+# One that has just lost the lock above is given time to exit.
+$deadline = (Get-Date).AddSeconds(20)
+do {
+    $otherLaunchers = @(Find-Launchers | Where-Object { $_.CommandLine -notmatch '\s-(Detach|Status|Report)\b' })
+    if ($otherLaunchers.Count -eq 0 -or (Get-Date) -ge $deadline) { break }
+    Start-Sleep -Milliseconds 500
+} while ($true)
 if ($otherLaunchers.Count -gt 0) {
     throw "Another launcher of instance $instance is running (PID $(($otherLaunchers | ForEach-Object ProcessId) -join ', '))."
 }

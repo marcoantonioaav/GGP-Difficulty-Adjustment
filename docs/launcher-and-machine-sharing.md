@@ -21,6 +21,12 @@ settings; CPU masks come from `build\logs\<instance>.affinity`. The CPU load sam
 matrix. `launcher-tests\test-run-matrix-arguments.ps1` checks this and every call form the hooks use, on a
 temporary copy without sources (no JVM, no launch lock).
 
+One launcher runs per instance: it holds `build\logs\<instance>.instance.lock` open for its whole life, and a
+second one exits with code 5 before it changes anything. The lock works across sign-in sessions and is released
+even if the launcher is killed. If the command line of any java process is unreadable, the launcher exits with
+code 6 and `-Stop` with code 1, instead of assuming that the matrix is not running.
+`launcher-tests\test-simultaneous-starts.ps1` starts two launchers at once, on a temporary copy.
+
 ## Launch gate
 
 Before starting a JVM, the launcher holds `build\logs\launch.lock` and the machine-wide named mutex
