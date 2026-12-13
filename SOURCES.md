@@ -32,6 +32,13 @@ bibliographic or secondary sources, and the original was not read. Read the orig
 - SAS Institute. **The SEQDESIGN Procedure**, *SAS/STAT User's Guide*.
   https://support.sas.com/documentation/cdl/en/statug/63962/HTML/default/statug_seqdesign_sect013.htm.
   Reference for how these boundary families relate.
+- Kahan, B. C., & Morris, T. P. (2012). **Improper analysis of trials randomised using stratified blocks or
+  minimisation.** *Statistics in Medicine*, 31(4), 328-340. https://doi.org/10.1002/sim.4431. Balancing groups
+  on a factor and then ignoring it in the test makes the test conservative (fewer false positives, less
+  power). Here the factor is who moves first. Checked: record.
+- Stockfish developers. **Fishtest Mathematics.**
+  https://official-stockfish.github.io/docs/fishtest-wiki/Fishtest-Mathematics.html. Engine testing with
+  sequential tests and pairs of games with the sides swapped. Checked: search summary.
 
 ## Playing strength and thinking time (docs/cpu-budget-and-quiet-cores.md)
 
