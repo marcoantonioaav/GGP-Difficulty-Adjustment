@@ -263,7 +263,7 @@ public final class ExperimentMatrix
         {
             final ExperimentProgress progress =
                 ResumableDifficultySearch.peekProgress(job.agentKind, job.gameName, job.settings);
-            if (progress != null && progress.searchComplete())
+            if (progress != null && progress.searchComplete(job.settings.splittingRounds))
                 continue;
             if (!only.isEmpty() && !only.contains(job.key()))
                 continue;
@@ -396,7 +396,7 @@ public final class ExperimentMatrix
                 if (!ResumableDifficultySearch.matchesSettings(progress, job.agentKind, job.gameName, job.settings))
                     state = "SETTINGS MISMATCH: " + progress.experimentSignature();
                 else
-                    state = progress.searchComplete() ? "DONE " + progress.finalConfigurations() : "in progress";
+                    state = progress.searchComplete(job.settings.splittingRounds) ? "DONE " + progress.finalConfigurations() : "in progress";
             }
             final String shown = deferred.contains(job.key()) && !state.startsWith("DONE") ? state + " (deferred)" : state;
             System.out.println(String.format(Locale.ROOT, "%-9s %-28s %6d %9s %10d  %s",

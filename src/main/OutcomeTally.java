@@ -1,56 +1,82 @@
 package main;
 
-/** Wins, draws and losses of one setting against one opponent, from the setting's perspective. */
+/**
+ * Wins, draws and losses of one setting against one opponent, from the
+ * setting's perspective, kept apart for the games it started and those it did not.
+ */
 public final class OutcomeTally
 {
-    private int wins;
-    private int draws;
-    private int losses;
+    /** Results of the games with one starting side. */
+    public static final class Side
+    {
+        private int wins;
+        private int draws;
+        private int losses;
+
+        public int wins()
+        {
+            return wins;
+        }
+
+        public int draws()
+        {
+            return draws;
+        }
+
+        public int losses()
+        {
+            return losses;
+        }
+
+        public int games()
+        {
+            return wins + draws + losses;
+        }
+
+        @Override
+        public String toString()
+        {
+            return wins + "/" + draws + "/" + losses;
+        }
+    }
+
+    private final Side started = new Side();
+    private final Side followed = new Side();
 
     /** Adds a game whose outcome is stored from the starter's perspective. */
     public void add(final byte starterOutcome, final boolean settingStarted)
     {
+        final Side side = settingStarted ? started : followed;
         if (starterOutcome == ExperimentProgress.DRAW)
-            draws++;
-        else if (starterOutcome == ExperimentProgress.WIN)
-            count(settingStarted);
-        else if (starterOutcome == ExperimentProgress.LOSS)
-            count(!settingStarted);
-        else
+            side.draws++;
+        else if (starterOutcome != ExperimentProgress.WIN && starterOutcome != ExperimentProgress.LOSS)
             throw new IllegalArgumentException("Invalid outcome code: " + starterOutcome);
-    }
-
-    private void count(final boolean settingWon)
-    {
-        if (settingWon)
-            wins++;
+        else if ((starterOutcome == ExperimentProgress.WIN) == settingStarted)
+            side.wins++;
         else
-            losses++;
+            side.losses++;
     }
 
-    public int wins()
+    /** The games this setting started. */
+    public Side started()
     {
-        return wins;
+        return started;
     }
 
-    public int draws()
+    /** The games its opponent started. */
+    public Side followed()
     {
-        return draws;
-    }
-
-    public int losses()
-    {
-        return losses;
+        return followed;
     }
 
     public int games()
     {
-        return wins + draws + losses;
+        return started.games() + followed.games();
     }
 
     @Override
     public String toString()
     {
-        return wins + "/" + draws + "/" + losses;
+        return started + " starting, " + followed + " following";
     }
 }

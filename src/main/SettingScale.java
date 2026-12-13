@@ -6,18 +6,17 @@ package main;
  */
 public final class SettingScale
 {
+    /** Halvings of the upper half that lead to the strongest setting: 984.375 of a sum of 1000 (beta must stay above 0). */
+    public static final int EDGE_HALVINGS = 5;
+
     private final float sum;
     private final BetaConfig strongest;
     private final BetaConfig center;
     private final BetaConfig weakest;
 
-    /**
-     * @param halvings halvings of the upper half that lead to the strongest
-     *     setting: five give 984.375 of a sum of 1000 (beta must stay above 0)
-     */
-    public SettingScale(final float sum, final int halvings)
+    public SettingScale(final float sum)
     {
-        final float edge = sum / 2.0f / (1 << halvings);
+        final float edge = sum / 2.0f / (1 << EDGE_HALVINGS);
         this.sum = sum;
         this.strongest = new BetaConfig(sum - edge, edge);
         this.center = new BetaConfig(sum / 2.0f, sum / 2.0f);

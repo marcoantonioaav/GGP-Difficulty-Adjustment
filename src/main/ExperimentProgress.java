@@ -63,7 +63,8 @@ public final class ExperimentProgress implements Serializable
     private ArrayList<SuspendedGame> suspendedGames;
     /** UCT games dropped by a graceful stop (replayed; their tree cannot be saved); added 2026-11-14. */
     private long stoppedGames;
-    private boolean searchComplete;
+    /** Splitting rounds the search finished with; -1 while it has not finished. */
+    private int completedRounds = -1;
     private final ArrayList<BetaConfig> finalConfigurations = new ArrayList<BetaConfig>();
 
     public ExperimentProgress(final String experimentSignature)
@@ -83,9 +84,10 @@ public final class ExperimentProgress implements Serializable
         return completedGames;
     }
 
-    public boolean searchComplete()
+    /** True if the search finished with at least this many splitting rounds. */
+    public boolean searchComplete(final int splittingRounds)
     {
-        return searchComplete;
+        return completedRounds >= splittingRounds;
     }
 
     public List<BetaConfig> finalConfigurations()
@@ -93,11 +95,11 @@ public final class ExperimentProgress implements Serializable
         return new ArrayList<BetaConfig>(finalConfigurations);
     }
 
-    public void markSearchComplete(final List<BetaConfig> configs)
+    public void markSearchComplete(final List<BetaConfig> configs, final int splittingRounds)
     {
         finalConfigurations.clear();
         finalConfigurations.addAll(configs);
-        searchComplete = true;
+        completedRounds = splittingRounds;
     }
 
     public OutcomeSeries getOrCreate(final String key)

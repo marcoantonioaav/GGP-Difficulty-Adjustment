@@ -133,8 +133,8 @@ public final class MatchAccountingSelfTest
         // A starts and wins, then B starts and wins.
         addGame(a, b, ExperimentProgress.WIN, true);
         addGame(a, b, ExperimentProgress.WIN, false);
-        TestSupport.assertTrue("1/0/1".equals(a.toString()), "NIST-MA-019 A wins only the game A won: " + a);
-        TestSupport.assertTrue("1/0/1".equals(b.toString()), "NIST-MA-020 B wins only the game B won: " + b);
+        TestSupport.assertTrue("1/0/0 starting, 0/0/1 following".equals(a.toString()), "NIST-MA-019 A wins only the game A won: " + a);
+        TestSupport.assertTrue("1/0/0 starting, 0/0/1 following".equals(b.toString()), "NIST-MA-020 B wins only the game B won: " + b);
     }
 
     private static void testStarterLossCreditedToCorrectAgentAfterSwap()
@@ -143,8 +143,8 @@ public final class MatchAccountingSelfTest
         final OutcomeTally b = new OutcomeTally();
         // B starts but loses: the stored LOSS is B's, so A gets the win.
         addGame(a, b, ExperimentProgress.LOSS, false);
-        TestSupport.assertTrue("1/0/0".equals(a.toString()), "NIST-MA-023 non-starter A credited with the win: " + a);
-        TestSupport.assertTrue("0/0/1".equals(b.toString()), "NIST-MA-024 starter B credited with the loss: " + b);
+        TestSupport.assertTrue("0/0/0 starting, 1/0/0 following".equals(a.toString()), "NIST-MA-023 non-starter A credited with the win: " + a);
+        TestSupport.assertTrue("0/0/1 starting, 0/0/0 following".equals(b.toString()), "NIST-MA-024 starter B credited with the loss: " + b);
     }
 
     private static void addGame(final OutcomeTally a, final OutcomeTally b, final byte starterOutcome, final boolean aStarted)

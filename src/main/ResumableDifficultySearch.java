@@ -87,7 +87,12 @@ public final class ResumableDifficultySearch implements AutoCloseable
         public final double thinkingTime;
         public final int maxSteps;
         public final float alphaBetaSum;
-        public final int maxIterations;
+        /**
+         * How often the search halves the intervals between settings that differ
+         * ({@link ConfigurationSearch}). Not part of the experiment signature:
+         * raising it reopens finished searches, which reuse all their games.
+         */
+        public final int splittingRounds;
         public final boolean minMaxNormalize;
         public final Path checkpointRoot;
         /**
@@ -100,19 +105,19 @@ public final class ResumableDifficultySearch implements AutoCloseable
             final double thinkingTime,
             final int maxSteps,
             final float alphaBetaSum,
-            final int maxIterations,
+            final int splittingRounds,
             final boolean minMaxNormalize,
             final Path checkpointRoot)
         {
             this(thinkingTime, maxSteps, alphaBetaSum,
-                maxIterations, minMaxNormalize, checkpointRoot, false);
+                splittingRounds, minMaxNormalize, checkpointRoot, false);
         }
 
         public Settings(
             final double thinkingTime,
             final int maxSteps,
             final float alphaBetaSum,
-            final int maxIterations,
+            final int splittingRounds,
             final boolean minMaxNormalize,
             final Path checkpointRoot,
             final boolean officialDrawRules)
@@ -123,15 +128,15 @@ public final class ResumableDifficultySearch implements AutoCloseable
                 throw new IllegalArgumentException("maxSteps must be > 0");
             if (alphaBetaSum <= 0.0f)
                 throw new IllegalArgumentException("alphaBetaSum must be > 0");
-            if (maxIterations < 0)
-                throw new IllegalArgumentException("maxIterations must be >= 0");
+            if (splittingRounds < 0)
+                throw new IllegalArgumentException("splittingRounds must be >= 0");
             if (checkpointRoot == null)
                 throw new IllegalArgumentException("checkpointRoot cannot be null");
 
             this.thinkingTime = thinkingTime;
             this.maxSteps = maxSteps;
             this.alphaBetaSum = alphaBetaSum;
-            this.maxIterations = maxIterations;
+            this.splittingRounds = splittingRounds;
             this.minMaxNormalize = minMaxNormalize;
             this.checkpointRoot = checkpointRoot;
             this.officialDrawRules = officialDrawRules;
@@ -143,7 +148,7 @@ public final class ResumableDifficultySearch implements AutoCloseable
                 thinkingTime,
                 newMaxSteps,
                 alphaBetaSum,
-                maxIterations,
+                splittingRounds,
                 minMaxNormalize,
                 checkpointRoot,
                 officialDrawRules
@@ -156,7 +161,7 @@ public final class ResumableDifficultySearch implements AutoCloseable
                 thinkingTime,
                 maxSteps,
                 alphaBetaSum,
-                maxIterations,
+                splittingRounds,
                 minMaxNormalize,
                 checkpointRoot,
                 newOfficialDrawRules
@@ -169,7 +174,7 @@ public final class ResumableDifficultySearch implements AutoCloseable
                 5.0,
                 300,
                 1000.0f,
-                5,
+                1,
                 false,
                 Paths.get("difficulty-checkpoints-v8")
             );
@@ -463,19 +468,19 @@ public final class ResumableDifficultySearch implements AutoCloseable
 
     private void runSearch() throws IOException
     {
-        if (progress.searchComplete())
+        if (progress.searchComplete(settings.splittingRounds))
         {
             log("Search was already completed in the checkpoint.");
             printFinalConfigurations(progress.finalConfigurations());
             return;
         }
 
-        final SettingScale scale = new SettingScale(settings.alphaBetaSum, settings.maxIterations);
+        final SettingScale scale = new SettingScale(settings.alphaBetaSum);
         final List<BetaConfig> differentConfigs = new ConfigurationSearch(
-            scale, settings.maxIterations, new SettingComparison(scale, new RecordedGames(), this::log), this::log).run();
+            scale, settings.splittingRounds, new SettingComparison(scale, new RecordedGames(), this::log), this::log).run();
         printFinalConfigurations(differentConfigs);
 
-        progress.markSearchComplete(differentConfigs);
+        progress.markSearchComplete(differentConfigs, settings.splittingRounds);
         checkpointStore.save(progress);
         log("Final state checkpointed. Total completed games: " + progress.completedGames());
     }
@@ -955,7 +960,7 @@ public final class ResumableDifficultySearch implements AutoCloseable
         final String gameName,
         final Settings settings)
     {
-        return experimentSignature("v8-shared-opponents", kind, gameName, settings)
+        return experimentSignature("v8-stratified", kind, gameName, settings)
             + "|max-sibling-load=" + CoreLoadMonitor.MAX_MEAN_SIBLING_LOAD
             + (kind == AgentKind.MINIMAX ? "|minimax-values=rescaled-0.8" : "")
             + (drawRules(gameName, settings) != null ? "|draw-rules=" + OfficialDrawRules.VERSION : "");
@@ -976,7 +981,7 @@ public final class ResumableDifficultySearch implements AutoCloseable
             + "|thinking=" + Double.toHexString(settings.thinkingTime)
             + "|steps=" + settings.maxSteps
             + "|sum=" + Float.toHexString(settings.alphaBetaSum)
-            + "|iterations=" + settings.maxIterations
+            + "|edge-halvings=" + SettingScale.EDGE_HALVINGS
             + "|normalize=" + settings.minMaxNormalize;
     }
 

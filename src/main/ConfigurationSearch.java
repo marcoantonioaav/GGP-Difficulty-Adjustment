@@ -10,7 +10,8 @@ import java.util.function.Consumer;
  * (984/16), the one aiming for a draw (500/500) and the one aiming to lose
  * (16/984), then tries the setting halfway between neighbours that differ. A
  * new setting is kept if it differs from both neighbours, and the two intervals
- * it creates are halved in turn. Between equivalent settings nothing is tried.
+ * it creates are halved in the next round. Between equivalent settings nothing is
+ * tried. More rounds only add comparisons: those of earlier rounds stay the same.
  *
  * <p>If both extremes are equivalent to 500/500, they play each other; if they
  * are equivalent too, a single setting is reported: any would do.</p>
@@ -44,15 +45,15 @@ public final class ConfigurationSearch
     }
 
     private final SettingScale scale;
-    private final int maxHalvings;
+    private final int splittingRounds;
     private final Comparison comparison;
     private final Consumer<String> log;
 
     public ConfigurationSearch(
-        final SettingScale scale, final int maxHalvings, final Comparison comparison, final Consumer<String> log)
+        final SettingScale scale, final int splittingRounds, final Comparison comparison, final Consumer<String> log)
     {
         this.scale = scale;
-        this.maxHalvings = maxHalvings;
+        this.splittingRounds = splittingRounds;
         this.comparison = comparison;
         this.log = log;
     }
@@ -78,7 +79,7 @@ public final class ConfigurationSearch
             found.add(scale.weakest());
             open.add(new Interval(scale.weakest(), scale.center()));
         }
-        for (int halving = 0; halving < maxHalvings && !open.isEmpty(); ++halving)
+        for (int round = 0; round < splittingRounds && !open.isEmpty(); ++round)
             open = halve(open, found);
         found.sort(Comparator.comparingDouble(BetaConfig::alpha));
         return found;

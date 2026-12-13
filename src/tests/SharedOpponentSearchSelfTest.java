@@ -26,7 +26,7 @@ import main.SettingScale;
  */
 public final class SharedOpponentSearchSelfTest
 {
-    private static final SettingScale SCALE = new SettingScale(1000.0f, 5);
+    private static final SettingScale SCALE = new SettingScale(1000.0f);
 
     private SharedOpponentSearchSelfTest() {}
 
@@ -89,8 +89,13 @@ public final class SharedOpponentSearchSelfTest
 
     private static String search(final SimulatedGames games) throws IOException
     {
+        return search(games, 5);
+    }
+
+    private static String search(final SimulatedGames games, final int splittingRounds) throws IOException
+    {
         final List<BetaConfig> found = new ConfigurationSearch(
-            SCALE, 5, new SettingComparison(SCALE, games, line -> {}), line -> {}).run();
+            SCALE, splittingRounds, new SettingComparison(SCALE, games, line -> {}), line -> {}).run();
         final StringBuilder alphas = new StringBuilder();
         for (final BetaConfig config : found)
             alphas.append(alphas.length() == 0 ? "" : " ").append(config.alpha());
@@ -106,6 +111,8 @@ public final class SharedOpponentSearchSelfTest
         testExtremesDifferOnlyFromEachOther();
         testHalvingReachesBetweenNeighbours();
         testResumeRepeatsTheSearch();
+        testMoreRoundsExtendTheSearch();
+        testStatistics();
         testErrorRates();
         System.out.println("PASS SharedOpponentSearchSelfTest");
     }
@@ -233,6 +240,64 @@ public final class SharedOpponentSearchSelfTest
         TestSupport.assertEquals(played, games.played, "SO-016 no game played twice");
     }
 
+    /** One round, then more: the first round's settings and games are all kept. */
+    private static void testMoreRoundsExtendTheSearch() throws IOException
+    {
+        final Players players = new Players()
+        {
+            public double win(final double a, final double b)
+            {
+                return 1.0 / (1.0 + Math.exp((b - a) / 20.0));
+            }
+
+            public double draw(final double a, final double b)
+            {
+                return 0.0;
+            }
+        };
+        final SimulatedGames games = new SimulatedGames(players, 7L);
+        final String coarse = search(games, 1);
+        TestSupport.assertTrue("15.625 250.0 500.0 750.0 984.375".equals(coarse), "SO-025 one round: " + coarse);
+        final int played = games.played;
+        final String finer = search(games, 2);
+        for (final String alpha : coarse.split(" "))
+            TestSupport.assertTrue((" " + finer + " ").contains(" " + alpha + " "), "SO-026 kept " + alpha + " in " + finer);
+        TestSupport.assertTrue(finer.length() > coarse.length() && games.played > played, "SO-027 second round adds settings");
+        TestSupport.assertTrue(coarse.equals(search(games, 1)), "SO-028 one round again");
+
+        final ExperimentProgress progress = new ExperimentProgress("test");
+        TestSupport.assertTrue(!progress.searchComplete(0), "SO-029 new search");
+        progress.markSearchComplete(new ArrayList<BetaConfig>(), 1);
+        TestSupport.assertTrue(progress.searchComplete(1) && !progress.searchComplete(2), "SO-030 reopened by more rounds");
+    }
+
+    /** Against values computed independently with matrix algebra (numpy). */
+    private static void testStatistics()
+    {
+        final double weight = Math.sqrt(20.0 / SequentialDifferenceTest.MAX_GAMES);
+        assertStatistic(4.98073702, SequentialDifferenceTest.mixStatistic(tally(8, 1, 1, 5, 2, 3), tally(4, 3, 3, 2, 3, 5)) / weight, "SO-021 mix");
+        assertStatistic(4.88571429, SequentialDifferenceTest.headToHeadStatistic(tally(8, 1, 1, 5, 2, 3)) / weight, "SO-022 head to head");
+        // The side that starts always wins: the settings cannot be told apart.
+        assertStatistic(0.0, SequentialDifferenceTest.mixStatistic(tally(10, 0, 0, 0, 0, 10), tally(10, 0, 0, 0, 0, 10)), "SO-023 starter wins");
+        assertStatistic(0.0, SequentialDifferenceTest.headToHeadStatistic(tally(10, 0, 0, 0, 0, 10)), "SO-024 starter wins, head to head");
+    }
+
+    /** Wins, draws, losses of the games started, then of those not started. */
+    private static OutcomeTally tally(final int... counts)
+    {
+        final byte[] outcomes = { ExperimentProgress.WIN, ExperimentProgress.DRAW, ExperimentProgress.LOSS };
+        final OutcomeTally tally = new OutcomeTally();
+        for (int i = 0; i < counts.length; ++i)
+            for (int game = 0; game < counts[i]; ++game)
+                tally.add(i < 3 ? outcomes[i] : outcomes[5 - i], i < 3);
+        return tally;
+    }
+
+    private static void assertStatistic(final double expected, final double actual, final String id)
+    {
+        TestSupport.assertNear(expected, actual, 1e-6, id);
+    }
+
     private static void testErrorRates()
     {
         final Random random = new Random(6L);
@@ -279,13 +344,16 @@ public final class SharedOpponentSearchSelfTest
         TestSupport.assertTrue(rate >= least && rate <= most, id + ": " + rate);
     }
 
+    /** One game per starting side; the mix is the setting's (win, draw) whichever side starts. */
     private static void addLook(final OutcomeTally tally, final Random random, final double[] mix)
     {
-        for (int i = 0; i < SequentialDifferenceTest.LOOK_EVERY; ++i)
+        for (final boolean settingStarts : new boolean[] { true, false })
         {
             final double roll = random.nextDouble();
-            tally.add(roll < mix[0] ? ExperimentProgress.WIN : roll < mix[0] + mix[1] ? ExperimentProgress.DRAW
-                : ExperimentProgress.LOSS, true);
+            if (roll >= mix[0] && roll < mix[0] + mix[1])
+                tally.add(ExperimentProgress.DRAW, settingStarts);
+            else
+                tally.add((roll < mix[0]) == settingStarts ? ExperimentProgress.WIN : ExperimentProgress.LOSS, settingStarts);
         }
     }
 }
