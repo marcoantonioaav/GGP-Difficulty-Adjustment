@@ -27,39 +27,55 @@ and a perfect drawer would only draw, and look equal.
 The extremes count as 1000 and 0 when halving. **No setting ever plays itself.**
 
 **The mix, not the average score.** A setting that always draws and one that wins half and loses half
-both score 0.5, but they play differently. The statistic is Pearson's chi-squared for two samples of
-equal size, the sum of (x - y)^2 / (x + y) over wins, draws and losses. The cost: for settings that
-never draw, it detects a moderate difference less often than a test of the average score (90% against
-70% wins: 48% against 66% of the time).
+both score 0.5, but they play differently, so the whole win/draw/loss mix is compared.
 
-**Sequentially.** Each setting plays up to 50 games, half of them starting. After every 2 games per
-setting the test looks, and stops at the first significant difference. The threshold is strict at
-first and loosens as games accumulate (Wang-Tsiatis boundary, Delta = 0.25, between the Pocock and
-O'Brien-Fleming boundaries): the statistic times sqrt(n / 50) must reach 7.4.
+**Within each starting side.** In many games the side that starts has an advantage. Each setting starts half
+of its games, so the advantage favours neither, but it adds noise. The results are therefore compared
+separately in the games the settings started and in those they did not, and the two comparisons are combined:
+the generalized Cochran-Mantel-Haenszel test (general association) on two 2 x 3 tables, one per starting
+side. Compared with one pooled table per setting, at the same 40 games (`pilots/comparison-test/stratification.py`;
+settings that score 90% and 50% against the opponent, no draws):
 
-The constant comes from simulation (`pilots/comparison-test/calibrate.py`, 200,000 comparisons of equal
-settings per case): at most 4.8% false positives per comparison over all 25 looks, for every draw
-rate, win rate and first-move advantage tried. It holds only for 50 games and a look every 2.
+| First player's score between equals | Pooled, detected | Stratified, detected |
+|---|---|---|
+| 50% | 94% | 94% |
+| 73% | 86% | 91% |
+| 88% | 43% | 76% |
+| 98% | 0% | 3% |
+
+Adding up a separate chi-squared per side, without combining the differences first, detects less than the
+stratified test in every case tried.
+
+**Sequentially.** Each setting plays up to 40 games, 20 from each side. After every 2 games per setting the
+test looks, and stops at the first significant difference. The threshold is strict at first and loosens as
+games accumulate (Wang-Tsiatis boundary, Delta = 0.25, between the Pocock and O'Brien-Fleming boundaries):
+the statistic times sqrt(n / 40) must reach 7.2.
+
+The constant comes from simulation (`pilots/comparison-test/calibrate.py`): at most 4.9% false positives per
+comparison over all 20 looks in the hardest of 200 combinations of strength, draw rate and first-player
+advantage. It holds only for 40 games and a look every 2.
 
 **Stopping when the settings look alike.** From game 20 on, a comparison also stops as "not different" when
-the weighted statistic is at most n / 50 (n / 100 head to head). In the literature this is a *non-binding
+the weighted statistic is at most n / 40 (n / 80 head to head). In the literature this is a *non-binding
 futility rule*: the critical values are set as if it did not exist, so it can only lower the false
 positives, and what has to be checked is the power it costs. In simulation
-(`pilots/comparison-test/early-stop.py`) that is at most about 4 points, and comparisons of equal settings take
-26-34 games per setting instead of 50. The cut-offs are our own, chosen by that simulation.
-
-**First-player advantage.** Both settings start the same number of games against the same opponent, so the
-advantage favours neither. Ignoring it in the test only makes the test conservative. It does cost power: the
-more often the first player wins whoever plays, the fewer games say anything about the settings.
+(`pilots/comparison-test/early-stop.py`) that is about 1 point, and comparisons of equal settings take 25-30
+games per setting instead of 40. The cut-offs are our own, chosen by simulation.
 
 ## The search
 
 1. Compare 984/16 with 500/500, and 16/984 with 500/500.
-2. If neither differs, 984/16 and 16/984 play each other: the only head-to-head comparison. Equal
-   settings win equally often, so the statistic is (W - L)^2 / (W + L), with critical value 5.2. If
-   they don't differ either, every setting is equivalent and one is reported.
+2. If neither differs, 984/16 and 16/984 play each other: the only head-to-head comparison. If they are
+   equal, the side that starts scores the same whichever of them it is. That is tested with Mantel's mean
+   score statistic (win 1, draw 0, loss -1), with critical value 5.2. If they don't differ either, every
+   setting is equivalent and one is reported.
 3. Otherwise, try the setting halfway between each pair of neighbours that differ. It is kept if it
-   differs from both, and the two new intervals are halved in turn, up to 5 times.
+   differs from both, and the two new intervals are halved in the next round.
+
+**Rounds.** The number of rounds (`Settings.splittingRounds`) is **1** for now: up to 5 settings per search.
+Two rounds give up to 9. The plan is to finish every search with one round, report that, and add rounds if
+there is time. Raising the number reopens the finished searches; they repeat the same decisions from the
+recorded games and only play the new comparisons.
 
 Every game is recorded once and reused by any later comparison that needs the same pairing.
 
@@ -80,18 +96,19 @@ Every game is recorded once and reused by any later comparison that needs the sa
 Games per search, from the real search code on simulated players (`pilots/comparison-test/SearchCost.java`,
 300 searches per row). The players are a simple model, so this shows the range, not a forecast.
 
-| Draws between equals | Score of 984/16 against 500/500 | Games, median (90th percentile) | Settings found, median |
-|---|---|---|---|
-| none | 0.50 (all equal) | 130 (182) | 1 |
-| none | 0.77 | 228 (320) | 2 |
-| none | 0.92 | 416 (632) | 4 |
-| none | 0.99 | 844 (1148) | 6 |
-| half | 0.50 (all equal) | 170 (220) | 1 |
-| half | 0.77 | 332 (560) | 3 |
-| half | 0.92 | 708 (1016) | 5 |
-| half | 0.99 | 1544 (1944) | 10 |
+| Draws between equals | Score of 984/16 against 500/500 | 1 round: games, median (90th percentile) | 2 rounds | 5 rounds |
+|---|---|---|---|---|
+| none | 0.50 (all equal) | 120 (160) | 120 (160) | 120 (160) |
+| none | 0.77 | 188 (256) | 188 (256) | 188 (256) |
+| none | 0.92 | 264 (324) | 324 (480) | 324 (488) |
+| none | 0.99 | 200 (236) | 572 (672) | 688 (940) |
+| half | 0.50 (all equal) | 148 (188) | 148 (188) | 148 (188) |
+| half | 0.77 | 260 (340) | 264 (440) | 264 (440) |
+| half | 0.92 | 256 (296) | 552 (672) | 576 (796) |
+| half | 0.99 | 160 (176) | 552 (620) | 1192 (1528) |
 
-The more the settings differ, the more of them there are to find, and the longer the search.
+With one round, the hard cases are the middling ones: large differences are decided in a few games. With
+more rounds, the more the settings differ, the more of them there are to find.
 
 ## What changed from v7, and why
 
@@ -110,8 +127,10 @@ pairings had a different outcome mix at p < 0.05, where about 2 are expected by 
 ## Limitations
 
 - The 5% holds for each comparison, not for a whole search, which makes several.
-- "Not different" means no difference was detected in 50 games against one opponent. It is not proof of
+- "Not different" means no difference was detected in at most 40 games against one opponent. It is not proof of
   equal strength, and another opponent might separate the two.
-- In a game where the side that starts decides nearly every result, the pooled mix hides differences between
-  settings. The v7 self-play scores of the first player ranged from 0.28 to 0.74, which is not that extreme.
+- In a game where the side that starts decides nearly every result, no test can tell settings apart from the
+  outcomes. The v7 self-play scores of the first player ranged from 0.28 to 0.74, which is not that extreme.
+- The stratified test combines the two sides, so it would miss a difference that favours one setting when it
+  starts and the other when it does not.
 - A setting is compared with its neighbours only. That non-neighbours differ is assumed.

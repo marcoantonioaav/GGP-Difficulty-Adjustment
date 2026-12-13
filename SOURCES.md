@@ -42,6 +42,18 @@ bibliographic or secondary sources, and the original was not read. Read the orig
 - **Design of nonbinding futility analysis in clinical trials.** Vignette of the R package *grpseq*.
   https://cran.r-project.org/web/packages/grpseq/vignettes/futility_design.html. Non-binding rules keep the
   false-positive rate and cost power, which has to be evaluated. Checked: search summary.
+- Cochran, W. G. (1954). **Some Methods for Strengthening the Common chi-squared Tests.** *Biometrics*, 10(4),
+  417-451. https://doi.org/10.2307/3001616. Combining 2 x 2 tables over strata. Checked: record.
+- Mantel, N., & Haenszel, W. (1959). **Statistical Aspects of the Analysis of Data From Retrospective Studies of
+  Disease.** *Journal of the National Cancer Institute*, 22(4), 719-748. https://doi.org/10.1093/jnci/22.4.719.
+  The stratified test that ours generalizes. Checked: record.
+- Mantel, N. (1963). **Chi-Square Tests with One Degree of Freedom; Extensions of the Mantel-Haenszel
+  Procedure.** *Journal of the American Statistical Association*, 58(303), 690-700.
+  https://doi.org/10.1080/01621459.1963.10500879. The mean score test of the head-to-head comparison. Checked:
+  record.
+- Landis, J. R., Heyman, E. R., & Koch, G. G. (1978). **Average Partial Association in Three-Way Contingency Tables:
+  A Review and Discussion of Alternative Tests.** *International Statistical Review*, 46, 237-254. The generalized
+  test for more than two outcomes, here win, draw and loss. Checked: record.
 - Kahan, B. C., & Morris, T. P. (2012). **Improper analysis of trials randomised using stratified blocks or
   minimisation.** *Statistics in Medicine*, 31(4), 328-340. https://doi.org/10.1002/sim.4431. Balancing groups
   on a factor and then ignoring it in the test makes the test conservative (fewer false positives, less
