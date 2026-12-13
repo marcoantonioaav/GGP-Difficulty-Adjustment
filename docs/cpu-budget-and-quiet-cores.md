@@ -5,7 +5,29 @@ limitation remains. Decisions taken with the user on 2026-11-07/08.
 
 ## CPU-time budget (since v6)
 
-Thinking time is **5 s of CPU time on the search thread per move**, not 5 s of wall-clock time.
+Thinking time is **CPU time on the search thread, per move**, not wall-clock time: **5 s for UCT and, since
+v8, 2.5 s for Minimax** (5 s before). The paper compares settings within an agent, never UCT with Minimax, so
+the two need not be equal.
+
+Why 2.5 s is enough for Minimax and not for UCT (positions searched and depth at 5 s from
+`data/two-games-20261129.csv`, UCT iterations from the v7 games):
+
+| Game | Minimax depth at 5 s | Depth lost at 2.5 s | UCT iterations per move at 5 s, median |
+|---|---|---|---|
+| Go | 3 | 0.16 | 1,148 |
+| Xiangqi | 3 | 0.22 | 154 |
+| Shogi | 4 | 0.26 | 42 |
+| Chess | 5 | 0.29 | 1,162 |
+| International Draughts | 10 | 0.52 | 152,487 |
+| Reversi | 10 | 0.54 | 424,319 |
+| Connect Four | 13 | 0.66 | |
+| Fanorona | 14.5 | 0.76 | 89,699 |
+| English Draughts | 17 | 0.84 | 26,783 |
+
+The depth lost is ln 2 / ln b, where b is the positions searched to the power 1 / depth: an estimate, not a
+measurement at 2.5 s. **Limitation:** with about 42 iterations per move, UCT Shogi tries many legal moves at
+most once, so its move values are noisy; Xiangqi is the next lowest.
+
 Under the old wall-clock budget, Java's garbage-collection pauses stopped all games for 8-17% of each
 move with 3 parallel games and about 29% with 6 (v5 ran mostly with 6), and the loss varied with load.
 

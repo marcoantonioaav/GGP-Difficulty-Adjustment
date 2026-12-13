@@ -23,7 +23,7 @@ see [Official draw rules](#official-draw-rules).
 
 Both pilots used the experiment's agents (`BetaStochasticUCT`,
 `BetaStochasticMinimax`), the same step loop as the experiment, 1 s and 5 s
-per move (the experiment uses 5 s), 12 games per game, agent and thinking time,
+per move (the experiment uses 5 s for UCT and, since v8, 2.5 s for Minimax), 12 games per game, agent and thinking time,
 a hard limit of 2000 plies, and **no added draw rules**. Game lengths without
 draw rules are upper bounds for the lengths with them.
 
