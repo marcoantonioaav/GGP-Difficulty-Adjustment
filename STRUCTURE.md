@@ -18,6 +18,7 @@ GGP-Difficulty-Adjustment/
 │   └── tests/                unit-style self-tests (TestSupport)
 ├── lib/                      Ludii and commons-math jars
 ├── pilots/                   pilot runners and analysis scripts, one folder per topic (index: pilots/README.md)
+│   ├── comparison-test/      calibration, error rates and cost of the difficulty search's test
 │   ├── step-caps/            game-length, near-best and draw-rule pilots
 │   ├── cpu-budget/           CPU-time budget pilot
 │   ├── core-speed/           CCX0 vs CCX1 search speed
@@ -26,9 +27,10 @@ GGP-Difficulty-Adjustment/
 │   ├── two-games/            search speed beside a second game in one JVM (its Java class lives here too)
 │   └── gc/                   garbage-collection pilot (its Java classes live here too)
 ├── docs/                     method docs for the write-up; docs/data/ holds the data they cite
-├── difficulty-checkpoints-v7/  LIVE experiment state (v7): checkpoints and saved games, gitignored
+├── SOURCES.md                papers and documentation consulted, and what each informed
+├── difficulty-checkpoints-v8/  LIVE experiment state (v8): checkpoints and saved games, gitignored
 ├── archive/                  material that is no longer current, kept for reference
-│   ├── checkpoints/          earlier versions' checkpoints (v4, v5, v6, v7 at the 3% threshold) and
+│   ├── checkpoints/          earlier versions' checkpoints (v4 to v7, and v7 at the 3% threshold) and
 │   │                         backups/ taken before rollbacks; gitignored, read-only
 │   └── logs/                 old crash logs (hs_err_*), gitignored
 ├── build/                    gitignored
@@ -47,7 +49,7 @@ GGP-Difficulty-Adjustment/
 - `src/main` is flat on purpose: the launcher hashes `src\main\*.java` into a code digest, and a
   saved game resumes only under the same digest. Any edit or move there makes suspended Minimax
   games replay from the start, so change it only at a restart that allows that.
-- `difficulty-checkpoints-v7` is read and written by the running matrix: never move or edit it by
+- `difficulty-checkpoints-v8` is read and written by the running matrix: never move or edit it by
   hand while an instance could start.
 - `build/logs` is the experiment's record, not a cache. Other sessions read its paths (the
   coordinator's watchers, `launcher.log`); don't move files in it.

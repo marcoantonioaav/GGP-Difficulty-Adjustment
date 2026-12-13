@@ -1,7 +1,7 @@
 /bin/
 /build/
-# Live experiment state (v7); earlier versions are in archive/checkpoints
-/difficulty-checkpoints-v7*
+# Live experiment state (v8); earlier versions are in archive/checkpoints
+/difficulty-checkpoints-v8*
 # Archived data: old checkpoints and logs, kept locally, not versioned
 /archive/checkpoints/
 /archive/logs/

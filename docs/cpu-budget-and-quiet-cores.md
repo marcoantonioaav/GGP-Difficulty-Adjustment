@@ -1,6 +1,6 @@
-# Thinking time, CPU budget and quiet cores (v7)
+# Thinking time, CPU budget and quiet cores (since v7)
 
-How v7 makes sure every recorded game's agents searched with the intended computing power, and what
+How the experiment, since v7, makes sure every recorded game's agents searched with the intended computing power, and what
 limitation remains. Decisions taken with the user on 2026-11-07/08.
 
 ## CPU-time budget (since v6)
@@ -41,7 +41,7 @@ core** (the core's second hardware thread, "SMT sibling") slows the search per C
   audit log, in start order (`AuditRebuild`; the 3% data is kept in
   `archive/checkpoints/difficulty-checkpoints-v7-threshold3-20261108` and
   `build/logs/games-difficulty-checkpoints-v7-threshold3-20261108.csv`).
-- Every game played, recorded or not, has a row in `build/logs/games-difficulty-checkpoints-v7.csv`
+- Every game played, recorded or not, has a row in `build/logs/games-difficulty-checkpoints-v8.csv`
   (CPU totals, minimum CPU share, starved moves, sibling load, status).
 
 ## Graceful stops (since 2026-11-14)
