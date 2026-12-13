@@ -142,6 +142,19 @@ public final class ResumableDifficultySearch implements AutoCloseable
             this.officialDrawRules = officialDrawRules;
         }
 
+        public Settings withThinkingTime(final double newThinkingTime)
+        {
+            return new Settings(
+                newThinkingTime,
+                maxSteps,
+                alphaBetaSum,
+                splittingRounds,
+                minMaxNormalize,
+                checkpointRoot,
+                officialDrawRules
+            );
+        }
+
         public Settings withMaxSteps(final int newMaxSteps)
         {
             return new Settings(

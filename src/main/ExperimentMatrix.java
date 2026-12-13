@@ -367,10 +367,21 @@ public final class ExperimentMatrix
         return jobs;
     }
 
-    /** The matrix's settings for one search: its game's step cap and the official draw rules. */
+    /**
+     * CPU seconds per move. Minimax: 2.5 since 2026-12-13, which costs it 0.2-0.8 ply against 5 s. UCT: 5,
+     * because in Shogi and Xiangqi it already gets few iterations per move. The two agents are not compared
+     * with each other (docs/cpu-budget-and-quiet-cores.md).
+     */
+    static double thinkingTime(final ResumableDifficultySearch.AgentKind kind)
+    {
+        return kind == ResumableDifficultySearch.AgentKind.MINIMAX ? 2.5 : 5.0;
+    }
+
+    /** The matrix's settings for one search: its agent's thinking time, its game's step cap and the official draw rules. */
     static ResumableDifficultySearch.Settings settingsFor(final ResumableDifficultySearch.AgentKind kind, final String game)
     {
         return ResumableDifficultySearch.Settings.defaults()
+            .withThinkingTime(thinkingTime(kind))
             .withMaxSteps(GAMES.get(game).maxSteps(kind))
             .withOfficialDrawRules(true);
     }
