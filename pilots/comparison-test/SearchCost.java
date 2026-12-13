@@ -15,14 +15,14 @@ import main.SettingScale;
 /**
  * Games a whole difficulty search needs, from the real search code on simulated
  * players: the expected score is logistic in the alpha difference, with a share
- * of draws that is largest between equals. Plays no Ludii games (~10 s).
+ * of draws that is largest between equals. Plays no Ludii games (~20 s).
  *
  * <p>Compile and run against the experiment's classes; takes no arguments.</p>
  */
 public final class SearchCost
 {
     private static final int RUNS = 300;
-    private static final SettingScale SCALE = new SettingScale(1000.0f, 5);
+    private static final SettingScale SCALE = new SettingScale(1000.0f);
 
     private SearchCost() {}
 
@@ -83,13 +83,20 @@ public final class SearchCost
 
     public static void main(final String[] args) throws Exception
     {
+        for (final int rounds : new int[] { 1, 2, 5 })
+            table(rounds);
+    }
+
+    private static void table(final int rounds) throws Exception
+    {
+        System.out.println("Splitting rounds: " + rounds);
         System.out.println("draws | score 984 v 500 | games: median  p90   max | settings found: median max");
         for (final double drawShare : new double[] { 0.0, 0.5, 0.9 })
             for (final double spread : new double[] { 1e9, 400.0, 200.0, 100.0, 50.0 })
-                report(drawShare, spread);
+                report(rounds, drawShare, spread);
     }
 
-    private static void report(final double drawShare, final double spread) throws Exception
+    private static void report(final int rounds, final double drawShare, final double spread) throws Exception
     {
         final int[] games = new int[RUNS];
         final int[] found = new int[RUNS];
@@ -97,7 +104,7 @@ public final class SearchCost
         {
             final SimulatedGames source = new SimulatedGames(spread, drawShare, 1000L * run + 7L);
             found[run] = new ConfigurationSearch(
-                SCALE, 5, new SettingComparison(SCALE, source, line -> {}), line -> {}).run().size();
+                SCALE, rounds, new SettingComparison(SCALE, source, line -> {}), line -> {}).run().size();
             games[run] = source.played;
         }
         Arrays.sort(games);

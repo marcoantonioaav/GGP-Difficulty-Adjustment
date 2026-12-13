@@ -1,4 +1,9 @@
-"""Shared by this folder's scripts: CPU pinning and simulated games at every look of the sequential test."""
+"""Shared by this folder's scripts: CPU pinning, simulated games and the statistics of main.SequentialDifferenceTest
+at every look.
+
+Games are simulated per starting side. A side's results are cumulative (wins, draws, losses) arrays, one column per
+look; a setting's results are the pair (games it started, games it did not start).
+"""
 import ctypes
 import os
 from ctypes import wintypes
@@ -20,35 +25,66 @@ def pin_to_background_cpus():
 pin_to_background_cpus()
 import numpy as np  # noqa: E402  (after pinning, so its threads inherit the mask)
 
-GAMES = 50
-LOOKS = np.arange(2, GAMES + 1, 2, dtype=np.float32)
-WEIGHT = np.sqrt(LOOKS / GAMES)   # Wang-Tsiatis boundary, Delta = 0.25, on a squared statistic
+MAX_GAMES = 40      # as in SequentialDifferenceTest, one game per starting side and look
+TOLERANCE = 1e-4
 
 
-def scores(rng, runs, mix, seat=0.0):
-    """Scores (1, 0.5, 0) of `runs` series of games. mix = (win, draw, loss); seat = advantage of moving first."""
-    win = mix[0] + np.where(np.arange(GAMES) % 2 == 0, seat, -seat) * min(mix[0], mix[2])
-    roll = rng.random((runs, GAMES), dtype=np.float32)
-    return np.where(roll < win, 1.0, np.where(roll < win + mix[1], 0.5, 0.0)).astype(np.float32)
+def logit(score):
+    return np.log(score / (1 - score))
 
 
-def counts(series):
-    """Cumulative wins, draws and losses at every look."""
-    wins = np.cumsum(series == 1.0, axis=1, dtype=np.float32)[:, 1::2]
-    draws = np.cumsum(series == 0.5, axis=1, dtype=np.float32)[:, 1::2]
-    return wins, draws, LOOKS - wins - draws
+def mix(skill, draw):
+    """(win, draw) probability for an expected score of logistic(skill); `draw` is the draw share between equals."""
+    score = 1 / (1 + np.exp(-skill))
+    draws = draw * 4 * score * (1 - score)
+    return score - draws / 2, draws
 
 
-def imbalance(x, y):
-    total = x + y
-    return np.divide((x - y) ** 2, total, out=np.zeros_like(total), where=total > 0)
+def side(rng, runs, win, draw, games):
+    roll = rng.random((runs, games // 2), dtype=np.float32)
+    wins = np.cumsum(roll < win, axis=1, dtype=np.float32)
+    draws = np.cumsum((roll >= win) & (roll < win + draw), axis=1, dtype=np.float32)
+    return wins, draws, np.arange(1, games // 2 + 1, dtype=np.float32) - wins - draws
 
 
-def mix_statistic(a, b):
-    """SequentialDifferenceTest.mixStatistic at every look."""
-    return sum(imbalance(x, y) for x, y in zip(a, b)) * WEIGHT
+def results(rng, runs, skill, draw, advantage, games=MAX_GAMES):
+    """A setting's results against an opponent; `advantage` is what starting adds to the skill (in logits)."""
+    return [side(rng, runs, *mix(skill + sign * advantage, draw), games) for sign in (1, -1)]
 
 
-def head_to_head_statistic(a):
-    """SequentialDifferenceTest.headToHeadStatistic at every look."""
-    return imbalance(a[0], a[2]) * WEIGHT
+def looks(games=MAX_GAMES):
+    return np.arange(2, games + 1, 2, dtype=np.float32)
+
+
+def weight(games=MAX_GAMES):
+    """Wang-Tsiatis boundary, Delta = 0.25, on a squared statistic."""
+    return np.sqrt(looks(games) / games)
+
+
+def stratified(a, b, games=MAX_GAMES):
+    """Generalized Cochran-Mantel-Haenszel statistic (general association, 2 x 3 tables, one per starting side)."""
+    n = looks(games) / 2
+    scale = 1 / (4 * (2 * n - 1))
+    win = loss = var_win = var_loss = covariance = 0
+    for (wins_a, _, losses_a), (wins_b, _, losses_b) in zip(a, b):
+        wins, losses = wins_a + wins_b, losses_a + losses_b
+        win, loss = win + (wins_a - wins_b) / 2, loss + (losses_a - losses_b) / 2
+        var_win = var_win + scale * wins * (2 * n - wins)
+        var_loss = var_loss + scale * losses * (2 * n - losses)
+        covariance = covariance - scale * wins * losses
+    determinant = var_win * var_loss - covariance ** 2
+    with np.errstate(all="ignore"):
+        two = (win ** 2 * var_loss + loss ** 2 * var_win - 2 * win * loss * covariance) / determinant
+        one = np.where(var_win >= var_loss, win ** 2 / var_win, loss ** 2 / var_loss)
+    one = np.where(np.maximum(var_win, var_loss) > 1e-6, one, 0)
+    return np.where(determinant > 1e-4, two, one) * weight(games)
+
+
+def head_to_head(started, followed, games=MAX_GAMES):
+    """Mantel's mean score statistic: the setting's results when it starts against its opponent's when that one starts."""
+    (wins_a, _, losses_a), (losses_b, _, wins_b) = started, followed
+    difference = (wins_a - losses_a) - (wins_b - losses_b)
+    total = (wins_a - losses_a) + (wins_b - losses_b)
+    n = looks(games)
+    spread = n * (wins_a + losses_a + wins_b + losses_b) - total ** 2
+    return np.divide(difference ** 2 * (n - 1), spread, out=np.zeros_like(spread), where=spread > 0.5) * weight(games)
