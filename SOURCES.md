@@ -72,6 +72,14 @@ sibling-load limit. None gave a figure that applies here, so the limit does not 
 - Tian, Y., et al. (2019). **ELF OpenGo: An Analysis and Open Reimplementation of AlphaZero.**
   https://arxiv.org/abs/1902.04522. About 200 Elo per doubling of rollouts in Go.
 - Jones, A. L. (2021). **Scaling Scaling Laws with Board Games.** https://arxiv.org/abs/2104.03113. Hex.
+- Junghanns, A., Schaeffer, J., Brockington, M., Bjornsson, Y., & Marsland, T. (1997). **Diminishing Returns for
+  Additional Search in Chess.** *Advances in Computer Chess 8*. https://staff.ru.is/yngvi/bib/JunghannsSBBM97.bib.txt.
+  One more ply scores about 80% in chess; returns diminish. Read when weighing 2.5 s against 5 s per move.
+- Heinz, E. A. **Relating Search Depth to the Strength of Chess Programs.**
+  https://people.csail.mit.edu/heinz/dt/node49.html. Questions the evidence for diminishing returns, and how many
+  games it takes to show them.
+- **MCTS scalability in Go** (2N against N simulations, 9 x 9 board; thesis or paper, title not recorded).
+  https://core.ac.uk/download/50061135.pdf. Doubling the simulations won about 71% at 1,000 and 61% at 256,000.
 - Neumann, O., & Gros, C. (2022). **Scaling Laws for a Multi-Agent Reinforcement Learning Model.**
   https://arxiv.org/abs/2210.00849.
 
