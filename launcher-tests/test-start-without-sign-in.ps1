@@ -8,7 +8,7 @@
 # -DryRun runs the same checks without the task or administrator rights (the dummies then run in this
 # session, so the checks that expect session 0 fail).
 [CmdletBinding()]
-param([switch]$DryRun, [ValidateSet("Main", "Register", "Worker", "Launcher")][string]$Role = "Main", [string]$Dir = "", [string]$Sid = "")
+param([switch]$DryRun, [ValidateSet("Main", "Register", "Worker", "Launcher")][string]$Role = "Main", [string]$Dir = "", [string]$Account = "", [string]$Sid = "")
 $ErrorActionPreference = "Stop"
 $me = [Diagnostics.Process]::GetCurrentProcess(); $me.ProcessorAffinity = [IntPtr]0x3C; $me.PriorityClass = "Idle"
 $self = $PSCommandPath
@@ -49,9 +49,24 @@ function Invoke-LockRounds {
 if ($Role -eq "Register") {   # the administrator part
     try {
         $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument (Get-CommandFor "Worker") -WorkingDirectory $project
-        $principal = New-ScheduledTaskPrincipal -UserId $Sid -LogonType S4U -RunLevel Limited
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 4)
-        $null = Register-ScheduledTask -TaskName $task -Action $action -Principal $principal -Settings $settings
+        # The forms of the signed-in user's name, best first. Without administrator rights (2026-12-13)
+        # COMPUTER\name got "access denied", so its format is valid; the SID and the bare name (here also the
+        # computer's name) got "parameter is incorrect".
+        $tried = @(); $worked = $null
+        foreach ($form in $Account, ($Account -split '\\')[-1], $Sid) {
+            try {
+                $principal = New-ScheduledTaskPrincipal -UserId $form -LogonType S4U -RunLevel Limited
+                $null = Register-ScheduledTask -TaskName $task -Action $action -Principal $principal -Settings $settings -ErrorAction Stop
+                $worked = $form
+                $tried += "'$form': registered, principal $((Get-ScheduledTask -TaskName $task).Principal.UserId)"
+                break
+            } catch {
+                $tried += "'$form': $($_.FullyQualifiedErrorId); $($_.Exception.Message.Trim() -replace '\s+', ' ')"
+            }
+        }
+        Write-Part "account-forms.txt" ($tried -join "`r`n")
+        if (-not $worked) { throw "no form of the account name was accepted (see the forms below)" }
         $bitLocker = try { (& manage-bde.exe -status D: | Out-String).Trim() } catch { "not read: $($_.Exception.Message)" }
         Write-Part "bitlocker.txt" $bitLocker
         Start-ScheduledTask -TaskName $task
@@ -61,7 +76,8 @@ if ($Role -eq "Register") {   # the administrator part
         Write-Part "registered.txt" "failed: $($_.Exception.Message)"
     } finally {
         if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) {
-            $result = (Get-ScheduledTaskInfo -TaskName $task).LastTaskResult
+            # Says why a registered task did not run, e.g. 0x8007052E for a refused logon.
+            $result = "0x{0:X8}" -f [long](Get-ScheduledTaskInfo -TaskName $task).LastTaskResult
             Unregister-ScheduledTask -TaskName $task -Confirm:$false
         }
         $left = [bool](Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue)
@@ -138,9 +154,9 @@ try {
     if ($DryRun) {
         $null = Start-Detached "powershell.exe $(Get-CommandFor 'Worker')"
     } else {
-        $sidNow = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $user = [Security.Principal.WindowsIdentity]::GetCurrent()
         Write-Host "Windows will now ask for administrator rights, to register and remove the test task."
-        try { Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList "$(Get-CommandFor 'Register') -Sid $sidNow" }
+        try { Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList "$(Get-CommandFor 'Register') -Account `"$($user.Name)`" -Sid $($user.User.Value)" }
         catch { Check "administrator rights given" $false $_.Exception.Message; return }
         if (-not (Wait-For "registered.txt" 60)) { Check "test task registered" $false "no answer in 60 s"; return }
         $registered = Read-Part "registered.txt"
@@ -200,6 +216,7 @@ try {
     if (-not $DryRun -and (Test-Path (Join-Path $Dir "registered.txt"))) {
         $removed = if (Wait-For "removed.txt" 30) { Read-Part "removed.txt" } else { "no answer; check with: Get-ScheduledTask $task" }
         Check "test task removed" ($removed -match 'still registered: False') $removed
+        if (Test-Path (Join-Path $Dir "account-forms.txt")) { Say "Account name forms tried:"; Say (Read-Part "account-forms.txt") }
         if (Test-Path (Join-Path $Dir "bitlocker.txt")) { Say "D: BitLocker status:"; Say (Read-Part "bitlocker.txt") }
     }
     Say "$failures failed. Results: $results"
