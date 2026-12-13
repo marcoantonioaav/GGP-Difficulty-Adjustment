@@ -45,7 +45,7 @@ rate, win rate and first-move advantage tried. It holds only for 50 games and a 
 the weighted statistic is at most n / 50 (n / 100 head to head). In the literature this is a *non-binding
 futility rule*: the critical values are set as if it did not exist, so it can only lower the false
 positives, and what has to be checked is the power it costs. In simulation
-(`pilots/comparison-test/early-stop.py`) that is at most about 3 points, and comparisons of equal settings take
+(`pilots/comparison-test/early-stop.py`) that is at most about 4 points, and comparisons of equal settings take
 26-34 games per setting instead of 50. The cut-offs are our own, chosen by that simulation.
 
 **First-player advantage.** Both settings start the same number of games against the same opponent, so the
